@@ -1,11 +1,15 @@
-// Today: a cycle dial you can read at a glance (recorded bleeding solid,
-// estimates soft and dashed), one contextual action, and one-tap logging for
-// flow and your most-used symptoms. Every quick tap saves with Undo.
+// Today: a greeting, the date and a two-week strip on the gradient canvas;
+// then the hero card (a 270° cycle ring with a 3D illustration at its centre
+// and a swooping timeline), the next-period estimate, one contextual action
+// and one-tap logging. Recorded bleeding is solid magenta; anything estimated
+// is a softer or dashed version of the same hue. Every quick tap saves with
+// Undo.
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 import '../cycle_engine.dart';
 import '../domain.dart';
@@ -21,7 +25,8 @@ import 'tokens.dart';
 
 class TodayView extends StatelessWidget {
   final VoidCallback onOpenSettings;
-  const TodayView({super.key, required this.onOpenSettings});
+  final VoidCallback? onOpenCalendar;
+  const TodayView({super.key, required this.onOpenSettings, this.onOpenCalendar});
 
   @override
   Widget build(BuildContext context) {
@@ -37,196 +42,640 @@ class TodayView extends StatelessWidget {
         !today.isBefore(e.fertileStart) &&
         !today.isAfter(e.fertileEnd);
     final prompts = healthPrompts(scope.logs, scope.settings, DateTime.now());
-    if (isPregnant(scope.settings)) return _PregnancyToday(prompts: prompts);
+    final header = <Widget>[
+      _Greeting(onOpenSettings: onOpenSettings),
+      const SizedBox(height: Space.lg),
+      _DateRow(onOpenCalendar: onOpenCalendar),
+      const SizedBox(height: Space.md),
+    ];
+    if (isPregnant(scope.settings)) return _PregnancyToday(prompts: prompts, header: header);
 
-    final children = <Widget>[];
+    final children = <Widget>[...header];
     if (s.status == Status.empty) {
-      children.add(const _EmptyHero());
+      children.addAll([const _WeekStrip(), const SizedBox(height: Space.lg), const _EmptyHero()]);
     } else {
       children
-        ..add(Center(child: CycleDial(state: s, showFertility: scope.showFertility)))
+        ..add(const _WeekStrip())
         ..add(const SizedBox(height: Space.lg))
-        ..add(_NextPeriod(state: s));
+        ..add(_Staggered(index: 0, child: CycleDial(state: s, showFertility: scope.showFertility)))
+        ..add(const SizedBox(height: Space.md))
+        ..add(_Staggered(index: 1, child: _NextPeriod(state: s)));
       if (fertileToday) children.addAll([const SizedBox(height: Space.md), _FertileNote(fromTest: e.lhPositive != null)]);
       if (s.status == Status.late) children.addAll([const SizedBox(height: Space.md), _LateCard(state: s)]);
       children.addAll([const SizedBox(height: Space.lg), _PrimaryAction(state: s)]);
     }
-    children.addAll([const SizedBox(height: Space.xl), const QuickLog()]);
-    if (prompts.isNotEmpty) children.addAll([const SizedBox(height: Space.lg), _PromptLink(prompt: prompts.first)]);
+    children.addAll([const SizedBox(height: Space.lg), const _Staggered(index: 2, child: QuickLog())]);
+    if (prompts.isNotEmpty) children.addAll([const SizedBox(height: Space.md), _PromptLink(prompt: prompts.first)]);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.xxl),
+      padding: const EdgeInsets.fromLTRB(Space.lg + 4, Space.md, Space.lg + 4, navClearance),
       children: children,
     );
   }
 }
 
-/// The hero: a ring for the current cycle. Recorded period days are solid
-/// clay; the window the next period could start in is a soft dashed arc;
-/// estimated fertile days are a sage tint; today is a dot with a halo.
-class CycleDial extends StatelessWidget {
-  final CycleState state;
-  final bool showFertility;
-  const CycleDial({super.key, required this.state, required this.showFertility});
+/// Cards fade up one after another on first show (not under reduced motion).
+class _Staggered extends StatelessWidget {
+  final int index;
+  final Widget child;
+  const _Staggered({required this.index, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    if (Motion.reduced(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 420 + index * 110),
+      curve: Interval(index * .18, 1, curve: Curves.easeOutCubic),
+      builder: (_, v, c) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 18 * (1 - v)), child: c)),
+      child: child,
+    );
+  }
+}
+
+/// A greeting with no name (nothing personal is stored), and the brand mark.
+class _Greeting extends StatelessWidget {
+  final VoidCallback onOpenSettings;
+  const _Greeting({required this.onOpenSettings});
+  @override
+  Widget build(BuildContext context) {
+    final h = DateTime.now().hour;
+    final part = h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+    return Row(
+      children: [
+        Expanded(
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: 'Good ', style: TextStyle(color: context.tone.inkSoft)),
+              TextSpan(text: part, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+            style: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w500, fontSize: 16),
+          ),
+        ),
+        const BrandMark(size: 40),
+      ],
+    );
+  }
+}
+
+class _DateRow extends StatelessWidget {
+  final VoidCallback? onOpenCalendar;
+  const _DateRow({required this.onOpenCalendar});
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(DateFormat('d MMMM, y').format(DateTime.now()), style: context.type.headlineSmall),
+          ),
+        ),
+        if (onOpenCalendar != null)
+          IconButton(
+            tooltip: 'Open calendar',
+            onPressed: onOpenCalendar,
+            style: IconButton.styleFrom(
+              backgroundColor: t.card.withValues(alpha: t.dark ? .6 : .7),
+              side: BorderSide(color: t.line),
+              fixedSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.calendar_today_outlined, size: 20),
+          ),
+      ],
+    );
+  }
+}
+
+enum _DayKind { plain, period, predicted, fertile }
+
+/// Two weeks of day pills: this week and next. Recorded period days are solid
+/// magenta; the estimated next-period window is hatched; estimated fertile
+/// days are a lilac tint; today is solid black. Display only: the same facts
+/// are on the cards below, which screen readers read.
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip();
 
   @override
   Widget build(BuildContext context) {
-    final s = state;
+    final scope = AppScope.of(context);
+    final s = scope.state;
     final e = s.estimate;
-    final latest = s.latest!;
-    final cycleDay = s.cycleDay!;
-    final onPeriod = s.status == Status.onPeriod;
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    final width = MediaQuery.sizeOf(context).width;
-    final size = math.min(width - Space.xl * 2, scale > 1.5 ? 300.0 : 260.0);
-    final label = onPeriod ? 'PERIOD DAY' : 'CYCLE DAY';
-    final sem = [
-      '${onPeriod ? 'Period' : 'Cycle'} day $cycleDay',
-      if (e != null) 'next period estimated between ${shortDate(e.earliest)} and ${shortDate(e.latest)}',
-    ].join(', ');
-    return Semantics(
-      label: sem,
-      excludeSemantics: true,
-      // The ring is a fixed-size graphic: text inside it grows to 1.3x so it
-      // never collides with the ring. The same facts are in the cards below,
-      // which follow the full text size.
+    final today = day(DateTime.now());
+    final first = MaterialLocalizations.of(context).firstDayOfWeekIndex; // 0 = Sunday
+    final offset = (today.weekday % 7 - first + 7) % 7;
+    final start = today.subtract(Duration(days: offset));
+    final days = [for (var i = 0; i < 14; i++) DateTime.utc(start.year, start.month, start.day + i)];
+    final fertility = scope.showFertility && e != null && !e.fertilitySuppressed && s.status != Status.late && s.current == null;
+    _DayKind kind(DateTime d) {
+      if (!d.isAfter(today) && s.periods.any((p) => p.contains(d))) return _DayKind.period;
+      if (e != null && s.current == null && d.isAfter(today) && !d.isBefore(e.earliest) && !d.isAfter(e.latest)) return _DayKind.predicted;
+      if (fertility && d.isAfter(today.subtract(const Duration(days: 1))) && !d.isBefore(e.fertileStart) && !d.isAfter(e.fertileEnd)) {
+        return _DayKind.fertile;
+      }
+      return _DayKind.plain;
+    }
+
+    final logged = scope.logFor(today) != null;
+    return ExcludeSemantics(
       child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.3,
-        child: SizedBox.square(
-        dimension: size,
-        child: Stack(
-          alignment: Alignment.center,
+        maxScaleFactor: 1.25,
+        child: Column(
           children: [
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _DialPainter(
-                    tone: context.tone,
-                    start: latest.start,
-                    periodEnd: latest.end,
-                    cycleDay: cycleDay,
-                    estimate: e,
-                    fertility: showFertility && e != null && !e.fertilitySuppressed,
-                    late: s.status == Status.late,
+            Row(
+              children: [
+                for (var i = 0; i < 7; i++)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        DateFormat('E').format(days[i]),
+                        style: context.type.labelMedium?.copyWith(color: context.tone.ink, fontWeight: FontWeight.w500),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+              ],
             ),
-            Padding(
-              padding: EdgeInsets.all(size * .16),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: Space.sm),
+            for (final row in [days.sublist(0, 7), days.sublist(7)])
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.sm),
+                child: Row(
                   children: [
-                    Text(label, style: context.type.labelMedium),
-                    Text('$cycleDay', style: context.type.displayLarge?.copyWith(color: onPeriod ? context.tone.period : null)),
-                    if (e != null && !onPeriod)
-                      Text('of about ${e.cycleLength}', style: context.type.bodySmall)
-                    else if (onPeriod)
-                      Text('started ${relDay(latest.start).toLowerCase() == 'today' ? 'today' : shortDate(latest.start)}', style: context.type.bodySmall),
+                    for (final d in row)
+                      Expanded(
+                        child: Center(child: _DayPill(date: d, kind: kind(d), today: d == today, logged: d == today && logged)),
+                      ),
                   ],
                 ),
               ),
-            ),
           ],
         ),
-      ),
       ),
     );
   }
 }
 
-class _DialPainter extends CustomPainter {
+class _DayPill extends StatelessWidget {
+  final DateTime date;
+  final _DayKind kind;
+  final bool today, logged;
+  const _DayPill({required this.date, required this.kind, required this.today, required this.logged});
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    final (Color fill, Color fg) = today
+        ? (t.action, t.onAction)
+        : switch (kind) {
+            _DayKind.period => (t.period, t.onPeriod),
+            _DayKind.predicted => (t.periodSoft, t.ink),
+            _DayKind.fertile => (t.fertileSoft, t.ink),
+            _DayKind.plain => (t.dark ? Colors.white.withValues(alpha: .07) : Colors.white.withValues(alpha: .62), t.ink),
+          };
+    return SizedBox.square(
+      dimension: 42,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _PillPainter(fill, kind == _DayKind.predicted && !today ? t.predicted : null, t.dark ? null : t.line),
+              child: Center(
+                child: Text(
+                  '${date.day}',
+                  style: TextStyle(fontFamily: sans, fontSize: 14, fontWeight: today ? FontWeight.w700 : FontWeight.w500, color: fg),
+                ),
+              ),
+            ),
+          ),
+          if (logged)
+            Positioned(
+              right: -3,
+              top: -3,
+              child: Container(
+                width: 17,
+                height: 17,
+                decoration: BoxDecoration(color: t.card, shape: BoxShape.circle, border: Border.all(color: t.action, width: 1.4)),
+                child: Icon(Icons.check, size: 11, color: t.ink),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A day circle; [hatch] draws the diagonal stripes used for estimates.
+class _PillPainter extends CustomPainter {
+  final Color fill;
+  final Color? hatch, edge;
+  _PillPainter(this.fill, this.hatch, this.edge);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.width / 2;
+    canvas.drawCircle(c, r, Paint()..color = fill);
+    if (hatch != null) {
+      canvas.save();
+      canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r)));
+      final p = Paint()
+        ..color = hatch!.withValues(alpha: .35)
+        ..strokeWidth = 1.4;
+      for (var x = -size.width; x < size.width * 2; x += 6) {
+        canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), p);
+      }
+      canvas.restore();
+      canvas.drawCircle(
+        c,
+        r - .8,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = hatch!,
+      );
+    } else if (edge != null && fill.a < 1) {
+      canvas.drawCircle(
+        c,
+        r - .5,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = edge!.withValues(alpha: .7),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PillPainter o) => o.fill != fill || o.hatch != hatch || o.edge != edge;
+}
+
+/// The hero card: cycle day, legend, a 270° segmented ring with a 3D
+/// illustration at its centre, and a swooping timeline with a "Today" knob.
+class CycleDial extends StatelessWidget {
+  final CycleState state;
+  final bool showFertility;
+  const CycleDial({super.key, required this.state, required this.showFertility});
+
+  static Emoji emojiFor(CycleState s, bool fertileNow) {
+    if (s.status == Status.onPeriod) return Emoji.dropOfBlood;
+    if (s.status == Status.late) return Emoji.teacup;
+    if (s.status == Status.noEstimate) return Emoji.lotus;
+    if (s.status == Status.dueNow) return Emoji.hotBeverage;
+    if (fertileNow) return Emoji.cherryBlossom;
+    final e = s.estimate;
+    if (e != null && day(DateTime.now()).isAfter(e.ovulation)) return Emoji.moon;
+    return Emoji.seedling;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final e = s.estimate;
+    final t = context.tone;
+    final latest = s.latest!;
+    final cycleDay = s.cycleDay!;
+    final onPeriod = s.status == Status.onPeriod;
+    final fertility = showFertility && e != null && !e.fertilitySuppressed && s.status != Status.late;
+    final today = day(DateTime.now());
+    final fertileNow = fertility && s.current == null && !today.isBefore(e.fertileStart) && !today.isAfter(e.fertileEnd);
+    final sem = [
+      '${onPeriod ? 'Period' : 'Cycle'} day $cycleDay',
+      if (e != null) 'next period estimated between ${shortDate(e.earliest)} and ${shortDate(e.latest)}',
+    ].join(', ');
+    int idx(DateTime d) => d.difference(latest.start).inDays + 1;
+    final total = math.max(cycleDay, e == null ? defaultCycleLength : idx(e.latest));
+    return Semantics(
+      label: sem,
+      excludeSemantics: true,
+      child: Panel(
+        padding: const EdgeInsets.fromLTRB(Space.lg + 4, Space.lg + 2, Space.lg + 4, Space.md),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final ring = math.min(box.maxWidth - Space.xl, 244.0);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(onPeriod ? 'PERIOD DAY' : 'CYCLE DAY', style: context.type.labelMedium?.copyWith(letterSpacing: 1)),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text('$cycleDay', style: context.type.displaySmall?.copyWith(fontSize: 40, color: onPeriod ? t.period : t.ink)),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    onPeriod
+                                        ? 'started ${relDay(latest.start).toLowerCase() == 'today' ? 'today' : shortDate(latest.start)}'
+                                        : e == null
+                                        ? ''
+                                        : 'of about ${e.cycleLength}',
+                                    style: context.type.bodySmall,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Space.sm),
+                  Wrap(
+                    spacing: Space.md,
+                    runSpacing: Space.xs,
+                    children: [
+                      LegendDot(color: t.periodVivid, label: 'Period'),
+                      if (e != null) LegendDot(color: t.periodVivid, label: 'Estimate', hollow: true),
+                      if (fertility) LegendDot(color: t.fertileVivid, label: 'Fertile window (est.)', hollow: true),
+                    ],
+                  ),
+                  const SizedBox(height: Space.md),
+                  Center(
+                    child: SizedBox.square(
+                      dimension: ring,
+                      child: _RingSweep(
+                        builder: (p) => Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: _RingPainter(
+                                  tone: t,
+                                  total: total,
+                                  cycleDay: cycleDay,
+                                  lastBleed: latest.end == null ? cycleDay : idx(latest.end!),
+                                  window: e == null ? null : (idx(e.earliest), idx(e.latest)),
+                                  fertile: fertility ? (idx(e.fertileStart), idx(e.fertileEnd)) : null,
+                                  progress: p,
+                                ),
+                              ),
+                            ),
+                            Transform.scale(
+                              scale: .86 + .14 * p,
+                              child: EmojiDisc(emojiFor(s, fertileNow), size: ring * .52),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  _Swoop(
+                    total: total,
+                    cycleDay: cycleDay,
+                    lastBleed: latest.end == null ? cycleDay : idx(latest.end!),
+                    window: e == null ? null : (idx(e.earliest), idx(e.latest)),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Runs the ring sweep once on first build (instant under reduced motion).
+class _RingSweep extends StatelessWidget {
+  final Widget Function(double progress) builder;
+  const _RingSweep({required this.builder});
+  @override
+  Widget build(BuildContext context) {
+    if (Motion.reduced(context)) return builder(1);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Motion.long,
+      curve: Curves.easeOutCubic,
+      builder: (_, v, _) => builder(v),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
   final Tone tone;
-  final DateTime start;
-  final DateTime? periodEnd;
-  final int cycleDay;
-  final Estimate? estimate;
-  final bool fertility, late;
-  _DialPainter({
+  final int total, cycleDay, lastBleed;
+  final (int, int)? window, fertile;
+  final double progress;
+  _RingPainter({
     required this.tone,
-    required this.start,
-    required this.periodEnd,
+    required this.total,
     required this.cycleDay,
-    required this.estimate,
-    required this.fertility,
-    required this.late,
+    required this.lastBleed,
+    required this.window,
+    required this.fertile,
+    required this.progress,
   });
+
+  static const start = math.pi * .75; // 7:30, the gap sits at the bottom
+  static const sweep = math.pi * 1.5; // 270°
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = tone;
-    final e = estimate;
-    final center = size.center(Offset.zero);
-    final stroke = size.width * .075;
-    final r = size.width / 2 - stroke;
-    int idx(DateTime d) => d.difference(start).inDays + 1; // cycle day of d
-    final total = math.max(cycleDay, e == null ? 29 : idx(e.latest));
-    final per = 2 * math.pi / total;
-    double ang(num dayIndex) => -math.pi / 2 + (dayIndex - 1) * per;
-    final rect = Rect.fromCircle(center: center, radius: r);
-    // Soft inner disc.
-    canvas.drawCircle(center, r - stroke * .9, Paint()..color = t.card.withValues(alpha: t.dark ? .55 : .75));
-    // Track.
-    canvas.drawCircle(
-      center,
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..color = t.raised.withValues(alpha: t.dark ? .9 : 1),
-    );
-    void arc(num from, num to, Paint p) {
-      if (to < from) return;
-      canvas.drawArc(rect, ang(from) + per * .08, (to - from + 1) * per - per * .16, false, p);
-    }
-
-    Paint band(Color c, [double w = 1]) => Paint()
+    final c = size.center(Offset.zero);
+    final w = size.width * .085;
+    final r = size.width / 2 - w / 2 - 6;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    final per = sweep / total;
+    final visible = sweep * progress;
+    double ang(num dayIndex) => start + (dayIndex - 1) * per;
+    Paint band(Color col, [double width = 1]) => Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = stroke * w
-      ..color = c;
-    // Fertile window (estimate): sage tint.
-    if (fertility && e != null && !late) {
-      arc(idx(e.fertileStart).clamp(1, total), idx(e.fertileEnd).clamp(1, total), band(t.fertileSoft.withValues(alpha: t.dark ? 1 : .95)));
-      final ov = idx(e.ovulation);
-      if (ov >= 1 && ov <= total) {
-        final p = center + Offset(math.cos(ang(ov) + per / 2), math.sin(ang(ov) + per / 2)) * r;
-        canvas.drawCircle(p, stroke * .32, Paint()..color = t.fertile);
-      }
+      ..strokeWidth = w * width
+      ..color = col;
+    void arc(num from, num to, Paint p, {double inset = .35}) {
+      if (to < from) return;
+      final a0 = ang(from) + per * inset * .5;
+      var len = (to - from + 1) * per - per * inset;
+      if (a0 - start > visible) return;
+      len = math.min(len, visible - (a0 - start));
+      if (len <= 0) return;
+      canvas.drawArc(rect, a0, len, false, p);
     }
-    // Estimated window for the next start: soft, dashed, never solid.
-    if (e != null) {
-      final a = idx(e.earliest), b = idx(e.latest);
-      arc(a, b, band(t.periodSoft, .9));
-      final dash = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = t.predicted;
-      for (var d = a; d <= b; d++) {
-        canvas.drawArc(Rect.fromCircle(center: center, radius: r + stroke * .62), ang(d) + per * .2, per * .6, false, dash);
-        canvas.drawArc(Rect.fromCircle(center: center, radius: r - stroke * .62), ang(d) + per * .2, per * .6, false, dash);
-      }
+
+    // Track: the rest of the cycle in warm beige.
+    canvas.drawArc(rect, start, visible, false, band(t.rest));
+    // Dotted inner guide: one dot per day.
+    final dotR = r - w * 1.05;
+    for (var d = 1; d <= total; d++) {
+      final a = ang(d) + per / 2;
+      if (a - start > visible) break;
+      final inWindow = window != null && d >= window!.$1 && d <= window!.$2;
+      final inFertile = fertile != null && d >= fertile!.$1 && d <= fertile!.$2;
+      final col = d <= lastBleed
+          ? t.periodVivid
+          : inWindow
+          ? t.predicted
+          : inFertile
+          ? t.fertileVivid
+          : t.inkSoft.withValues(alpha: .35);
+      canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * dotR, 1.6, Paint()..color = col.withValues(alpha: col.a * .8));
     }
-    // Recorded bleeding: solid clay.
-    final lastBleed = periodEnd == null ? cycleDay : idx(periodEnd!);
-    arc(1, math.min(lastBleed, total), band(t.period));
-    // Today.
-    final now = center + Offset(math.cos(ang(cycleDay) + per / 2), math.sin(ang(cycleDay) + per / 2)) * r;
-    canvas.drawCircle(now, stroke * .95, Paint()..color = t.ink.withValues(alpha: .12));
-    canvas.drawCircle(now, stroke * .62, Paint()..color = t.bg);
-    canvas.drawCircle(now, stroke * .42, Paint()..color = t.ink);
+    // Estimated fertile window: lighter purple with a dashed outer edge.
+    if (fertile != null) {
+      final (a, b) = fertile!;
+      arc(a.clamp(1, total), b.clamp(1, total), band(t.fertileVivid.withValues(alpha: t.dark ? .55 : .5)));
+      _dash(canvas, c, r + w * .72, ang(a.clamp(1, total)), ang(b.clamp(1, total) + 1), t.fertileVivid, visible);
+    }
+    // Estimated next-period window: soft magenta, dashed.
+    if (window != null) {
+      final (a, b) = window!;
+      arc(a, b, band(t.periodVivid.withValues(alpha: t.dark ? .4 : .32)));
+      _dash(canvas, c, r + w * .72, ang(a), ang(b + 1), t.periodVivid, visible);
+    }
+    // Recorded bleeding: solid magenta with a light highlight.
+    arc(1, math.min(lastBleed, total), band(t.periodVivid));
+    // Today: a knob riding on the ring.
+    final ta = ang(cycleDay) + per / 2;
+    if (ta - start <= visible + per) {
+      final k = c + Offset(math.cos(ta), math.sin(ta)) * r;
+      canvas.drawCircle(k, w * .95, Paint()..color = Colors.black.withValues(alpha: t.dark ? .3 : .08));
+      canvas.drawCircle(k, w * .78, Paint()..color = t.card);
+      canvas.drawCircle(
+        k,
+        w * .78,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = t.ink,
+      );
+    }
+  }
+
+  void _dash(Canvas canvas, Offset c, double radius, double a0, double a1, Color col, double visible) {
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..color = col.withValues(alpha: .8);
+    const step = .09, len = .045;
+    for (var a = a0; a < a1 - len; a += step) {
+      if (a - start > visible) break;
+      canvas.drawArc(Rect.fromCircle(center: c, radius: radius), a, len, false, p);
+    }
   }
 
   @override
-  bool shouldRepaint(_DialPainter o) =>
+  bool shouldRepaint(_RingPainter o) =>
       o.tone.brightness != tone.brightness ||
-      o.start != start ||
-      o.periodEnd != periodEnd ||
+      o.total != total ||
       o.cycleDay != cycleDay ||
-      o.estimate != estimate ||
-      o.fertility != fertility ||
-      o.late != late;
+      o.lastBleed != lastBleed ||
+      o.window != window ||
+      o.fertile != fertile ||
+      o.progress != progress;
+}
+
+/// The swooping timeline under the ring: the cycle laid along a curve, day
+/// dots, the elapsed part in magenta, and a knob with a "Today" chip.
+class _Swoop extends StatelessWidget {
+  final int total, cycleDay, lastBleed;
+  final (int, int)? window;
+  const _Swoop({required this.total, required this.cycleDay, required this.lastBleed, required this.window});
+
+  static Path curve(Size s) => Path()
+    ..moveTo(-8, s.height * .22)
+    ..cubicTo(s.width * .28, s.height * 1.02, s.width * .72, s.height * 1.02, s.width + 8, s.height * .22);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = Size(box.maxWidth, 74);
+        final metric = curve(size).computeMetrics().first;
+        final f = ((cycleDay - .5) / total).clamp(.04, .96);
+        final pos = metric.getTangentForOffset(metric.length * f)!.position;
+        const knob = 30.0;
+        return SizedBox(
+          height: size.height + 8,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(painter: _SwoopPainter(t, total, cycleDay, lastBleed, window)),
+              ),
+              Positioned(
+                left: pos.dx - knob / 2,
+                top: pos.dy - knob / 2,
+                child: Container(
+                  width: knob,
+                  height: knob,
+                  decoration: BoxDecoration(
+                    color: t.period,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: t.card, width: 3),
+                    boxShadow: t.softShadow,
+                  ),
+                  child: Icon(Icons.trip_origin, size: 14, color: t.onPeriod),
+                ),
+              ),
+              Positioned(
+                left: (pos.dx + (f > .7 ? -knob / 2 - 70 : knob / 2 + 4)).clamp(0.0, size.width - 66),
+                top: math.max(0, pos.dy - knob - 4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: t.card,
+                    borderRadius: BorderRadius.circular(Radii.pill),
+                    border: Border.all(color: t.period, width: 1.2),
+                  ),
+                  child: Text('Today', style: context.type.labelMedium?.copyWith(color: t.ink, fontSize: 12)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SwoopPainter extends CustomPainter {
+  final Tone t;
+  final int total, cycleDay, lastBleed;
+  final (int, int)? window;
+  _SwoopPainter(this.t, this.total, this.cycleDay, this.lastBleed, this.window);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = Size(size.width, size.height - 8);
+    final m = _Swoop.curve(s).computeMetrics().first;
+    final f = ((cycleDay - .5) / total).clamp(.04, .96);
+    Paint line(Color c) => Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = c;
+    canvas.drawPath(m.extractPath(m.length * f, m.length), line(t.rest));
+    canvas.drawPath(m.extractPath(0, m.length * f), line(t.periodVivid.withValues(alpha: .85)));
+    for (var d = 1; d <= total; d += math.max(1, total ~/ 7)) {
+      if ((d - cycleDay).abs() < total / 10) continue;
+      final pos = m.getTangentForOffset(m.length * ((d - .5) / total).clamp(.02, .98))!.position;
+      final inWindow = window != null && d >= window!.$1 && d <= window!.$2;
+      final color = d <= lastBleed
+          ? t.periodVivid
+          : d < cycleDay
+          ? t.periodVivid.withValues(alpha: .7)
+          : inWindow
+          ? t.predicted
+          : t.rest;
+      canvas.drawCircle(pos, 6, Paint()..color = t.card);
+      canvas.drawCircle(pos, 4.5, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SwoopPainter o) =>
+      o.t.brightness != t.brightness || o.total != total || o.cycleDay != cycleDay || o.lastBleed != lastBleed || o.window != window;
 }
 
 class _EmptyHero extends StatelessWidget {
@@ -234,31 +683,24 @@ class _EmptyHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Center(child: Illustration(Art.emptyCycle, size: 168)),
-        const SizedBox(height: Space.lg),
-        Text('Your cycle starts here', style: context.type.headlineLarge, textAlign: TextAlign.center),
-        const SizedBox(height: Space.sm),
-        Text(
-          'Add the periods you remember and SheCare will show your cycle day and an estimate of the next one. Even one helps.',
-          style: context.type.bodyLarge?.copyWith(color: context.tone.inkSoft),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          icon: const Icon(Icons.history),
-          onPressed: () => openRecall(context),
-          label: const Text('Add past periods'),
-        ),
-        const SizedBox(height: Space.sm),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.water_drop_outlined),
-          onPressed: () => startToday(context, scope),
-          label: const Text('My period started today'),
-        ),
-      ],
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Center(child: EmojiDisc(Emoji.calendar, size: 150)),
+          const SizedBox(height: Space.lg),
+          Text('Your cycle starts here', style: context.type.headlineLarge),
+          const SizedBox(height: Space.sm),
+          Text(
+            'Add the periods you remember and SheCare will show your cycle day and an estimate of the next one. Even one helps.',
+            style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft),
+          ),
+          const SizedBox(height: Space.xl),
+          FilledButton(onPressed: () => openRecall(context), child: const Text('Add past periods')),
+          const SizedBox(height: Space.sm),
+          OutlinedButton(onPressed: () => startToday(context, scope), child: const Text('My period started today')),
+        ],
+      ),
     );
   }
 }
@@ -302,8 +744,7 @@ class _PrimaryAction extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilledButton.icon(
-            icon: const Icon(Icons.check),
+          FilledButton(
             onPressed: () async {
               try {
                 final change = endPeriod(scope.logs, DateTime.now(), DateTime.now());
@@ -313,7 +754,7 @@ class _PrimaryAction extends StatelessWidget {
                 if (context.mounted) showPeriodError(context, e);
               }
             },
-            label: const Text('Period ended today'),
+            child: const Text('Period ended today'),
           ),
           Wrap(
             alignment: WrapAlignment.center,
@@ -328,11 +769,7 @@ class _PrimaryAction extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.icon(
-          icon: const Icon(Icons.water_drop_outlined),
-          onPressed: () => startToday(context, scope),
-          label: const Text('Period started today'),
-        ),
+        FilledButton(onPressed: () => startToday(context, scope), child: const Text('Period started today')),
         Wrap(
           alignment: WrapAlignment.center,
           children: [
@@ -381,36 +818,32 @@ class _NextPeriod extends StatelessWidget {
       button: true,
       onTapHint: 'how this estimate works',
       child: Panel(
-        padding: const EdgeInsets.all(Space.lg),
+        padding: const EdgeInsets.all(Space.lg + 4),
         onTap: () => openSheet<void>(context, const EstimateExplainer()),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(headline, style: context.type.headlineMedium),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(headline, style: context.type.headlineSmall)),
+                Icon(Icons.arrow_outward, size: 20, color: context.tone.inkSoft),
+              ],
+            ),
             if (detail != null) ...[
               const SizedBox(height: Space.xs),
-              Text(detail, style: context.type.bodyLarge?.copyWith(color: context.tone.inkSoft)),
+              Text(detail, style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft)),
             ],
             const SizedBox(height: Space.md),
-            Wrap(
-              spacing: Space.sm,
-              runSpacing: Space.sm,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const _Key(solid: true, label: 'Recorded'),
-                if (e != null) const _Key(solid: false, label: 'Estimate'),
-                if (e != null)
-                  EstimateTag(
-                    icon: Icons.info_outline,
-                    label: switch (e.basis) {
+            EstimateTag(
+              icon: Icons.info_outline,
+              label: e == null
+                  ? 'Why?'
+                  : switch (e.basis) {
                       Basis.typical => 'Typical $defaultCycleLength-day cycle',
                       Basis.early => 'From ${e.usedCycles} cycle${e.usedCycles == 1 ? '' : 's'}',
                       Basis.personal => 'From your last ${e.usedCycles} cycles',
                     },
-                  )
-                else
-                  const EstimateTag(icon: Icons.info_outline, label: 'Why?'),
-              ],
             ),
           ],
         ),
@@ -419,44 +852,19 @@ class _NextPeriod extends StatelessWidget {
   }
 }
 
-/// Tiny legend swatch: solid for recorded, dashed for estimated.
-class _Key extends StatelessWidget {
-  final bool solid;
-  final String label;
-  const _Key({required this.solid, required this.label});
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tone;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 22,
-          height: 10,
-          decoration: BoxDecoration(
-            color: solid ? t.period : t.periodSoft,
-            borderRadius: BorderRadius.circular(Radii.pill),
-            border: solid ? null : Border.all(color: t.predicted, width: 1.2),
-          ),
-        ),
-        const SizedBox(width: Space.xs),
-        Text(label, style: context.type.bodySmall),
-      ],
-    );
-  }
-}
-
+/// Late-period reassurance, with a warm cup rather than an alarm.
 class _LateCard extends StatelessWidget {
   final CycleState state;
   const _LateCard({required this.state});
   @override
   Widget build(BuildContext context) => Panel(
+    color: context.tone.tiles[2],
     padding: const EdgeInsets.all(Space.lg),
     onTap: () => openSheet<void>(context, const EstimateExplainer()),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Illustration(Art.calm, size: 72),
+        const EmojiArt(Emoji.teacup, size: 56),
         const SizedBox(width: Space.md),
         Expanded(
           child: Column(
@@ -592,16 +1000,19 @@ class QuickLog extends StatelessWidget {
 
 class _PregnancyToday extends StatelessWidget {
   final List<HealthPrompt> prompts;
-  const _PregnancyToday({required this.prompts});
+  final List<Widget> header;
+  const _PregnancyToday({required this.prompts, required this.header});
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     final preg = pregnancyInfo(scope.settings, DateTime.now());
     final checkedIn = scope.logFor(day(DateTime.now())) != null;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.xl),
+      padding: const EdgeInsets.fromLTRB(Space.lg + 4, Space.md, Space.lg + 4, navClearance),
       children: [
-        const SizedBox(height: Space.xl),
+        ...header,
+        const Center(child: EmojiDisc(Emoji.pinkHeart, size: 140)),
+        const SizedBox(height: Space.lg),
         Text(preg == null ? 'PREGNANCY MODE' : 'PREGNANCY · WEEK', style: context.type.labelMedium),
         if (preg != null) ...[
           Semantics(
@@ -631,10 +1042,9 @@ class _PregnancyToday extends StatelessWidget {
           ),
         ],
         const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          icon: Icon(checkedIn ? Icons.task_alt : Icons.add),
+        FilledButton(
           onPressed: () => openSheet<bool>(context, CheckInSheet(date: day(DateTime.now()))),
-          label: Text(checkedIn ? 'Checked in today · edit' : 'Daily check-in'),
+          child: Text(checkedIn ? 'Checked in today · edit' : 'Daily check-in'),
         ),
         const SizedBox(height: Space.sm),
         if (preg == null)

@@ -369,6 +369,8 @@ void main() {
     Future<void> tapDay(WidgetTester t, DateTime date) async {
       final f = find.byWidgetPredicate((w) => w is RecallDay && w.date == date);
       await t.scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
+      await Scrollable.ensureVisible(t.element(f), alignment: .5);
+      await t.pumpAndSettle();
       await t.tap(f);
       await t.pumpAndSettle();
     }
@@ -435,7 +437,10 @@ void main() {
       await t.pumpWidget(shell(v));
       var taps = 0;
       Future<void> tap(Finder f) async {
-        await t.ensureVisible(f);
+        // Centre it: the floating navigation covers the bottom edge.
+        await t.scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
+        await t.pumpAndSettle();
+        await Scrollable.ensureVisible(t.element(f), alignment: .5);
         await t.pumpAndSettle();
         await t.tap(f);
         await t.pumpAndSettle();
@@ -463,6 +468,9 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
       await t.pumpWidget(shell(v));
+      await t.scrollUntilVisible(find.text('Cramps'), 200, scrollable: find.byType(Scrollable).first);
+      await Scrollable.ensureVisible(t.element(find.text('Cramps')), alignment: .5);
+      await t.pumpAndSettle();
       await t.tap(find.text('Cramps'));
       await t.pumpAndSettle();
       expect(v.store.any((l) => l.date == dateKey(today)), isTrue);
@@ -477,7 +485,7 @@ void main() {
       addTearDown(t.view.reset);
       final v = FakeVault(logs: [DailyLog(date: dateKey(ago(40)), flow: 'Medium', periodStart: true), DailyLog(date: dateKey(ago(36)), periodEnd: true)]);
       await t.pumpWidget(shell(v));
-      await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Calendar')));
+      await t.tap(find.byTooltip('Calendar'));
       await t.pumpAndSettle();
       await t.tap(find.text('Edit period days'));
       await t.pumpAndSettle();
@@ -539,7 +547,7 @@ void main() {
           ));
           await t.pumpAndSettle();
           await check();
-          await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Calendar')));
+          await t.tap(find.byTooltip('Calendar'));
           await t.pumpAndSettle();
           await check();
           await t.tap(find.text('Edit period days'));

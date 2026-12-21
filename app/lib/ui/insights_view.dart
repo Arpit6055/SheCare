@@ -33,15 +33,18 @@ class InsightsView extends StatelessWidget {
     final check = cycleCheck(s, scope.settings, DateTime.now());
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: Space.xl),
+      padding: const EdgeInsets.only(bottom: navClearance),
       children: [
-        const SizedBox(height: Space.md),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, Space.lg),
+          child: Semantics(header: true, child: Text('Insights', style: context.type.headlineLarge)),
+        ),
         if (s.periods.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.xl),
             child: Hint(
               icon: Icons.insights_outlined,
-              art: const Illustration(Art.growth, size: 140),
+              art: const EmojiDisc(Emoji.seedling, size: 150),
               title: 'Patterns grow with time',
               body: 'Once you\'ve logged two period starts you\'ll see your cycle length here, then how regular your cycles are and how accurate estimates have been.',
               action: 'Add past periods',
@@ -50,24 +53,46 @@ class InsightsView extends StatelessWidget {
           )
         else ...[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.xl),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _Stat(label: 'Average cycle', value: avgCycle == null ? '—' : _days(avgCycle.round()),
-                    note: used.isEmpty ? 'Needs 2 period starts' : 'From ${used.length} cycle${used.length == 1 ? '' : 's'}')),
-                const SizedBox(width: Space.md),
-                Expanded(
-                  child: usual != null
-                      ? _Stat(
-                          label: 'Usual period',
-                          value: _days(usual.typical),
-                          note: usual.shortest == usual.longest
-                              ? 'Last ${usual.count} periods'
-                              : '${usual.shortest}–${usual.longest} days, last ${usual.count}',
-                        )
-                      : _Stat(label: 'Average period', value: avgPeriod == null ? '—' : _days(avgPeriod.round()),
-                          note: avgPeriod == null ? 'Log when a period ends' : 'From ${s.periods.where((p) => p.lengthKnown).length} period${s.periods.where((p) => p.lengthKnown).length == 1 ? '' : 's'}'),
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg + 4),
+            child: _TileGrid(
+              tiles: [
+                _Tile(
+                  emoji: Emoji.calendar,
+                  color: context.tone.tiles[2],
+                  label: 'Average cycle',
+                  value: avgCycle == null ? '—' : _days(avgCycle.round()),
+                  note: used.isEmpty ? 'Needs 2 period starts' : 'From ${used.length} cycle${used.length == 1 ? '' : 's'}',
+                ),
+                usual != null
+                    ? _Tile(
+                        emoji: Emoji.dropOfBlood,
+                        color: context.tone.tiles[0],
+                        label: 'Usual period',
+                        value: _days(usual.typical),
+                        note: usual.shortest == usual.longest ? 'Last ${usual.count} periods' : '${usual.shortest}–${usual.longest} days, last ${usual.count}',
+                      )
+                    : _Tile(
+                        emoji: Emoji.dropOfBlood,
+                        color: context.tone.tiles[0],
+                        label: 'Average period',
+                        value: avgPeriod == null ? '—' : _days(avgPeriod.round()),
+                        note: avgPeriod == null
+                            ? 'Log when a period ends'
+                            : 'From ${s.periods.where((p) => p.lengthKnown).length} period${s.periods.where((p) => p.lengthKnown).length == 1 ? '' : 's'}',
+                      ),
+                _Tile(
+                  emoji: Emoji.barChart,
+                  color: context.tone.tiles[1],
+                  label: 'Cycle length range',
+                  value: spread == null ? '—' : _days(spread),
+                  note: spread == null ? 'Needs 3 period starts' : spread <= 7 ? 'Fairly consistent' : 'Varies quite a bit',
+                ),
+                _Tile(
+                  emoji: Emoji.sparkles,
+                  color: context.tone.tiles[3],
+                  label: 'Estimate accuracy',
+                  value: record == null ? '—' : '${record.insideRange} of ${record.checked}',
+                  note: record == null ? 'Shown after a few cycles' : 'Started inside the range',
                 ),
               ],
             ),
@@ -79,7 +104,7 @@ class InsightsView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Cycle to cycle', style: context.type.labelMedium),
+                  Text('Cycle to cycle', style: context.type.titleMedium),
                   const SizedBox(height: Space.xs),
                   Text(
                     spread == null
@@ -225,22 +250,64 @@ class _CheckRow extends StatelessWidget {
   }
 }
 
-class _Stat extends StatelessWidget {
-  final String label, value, note;
-  const _Stat({required this.label, required this.value, required this.note});
+/// Two columns of pastel tiles: a 3D illustration on the tile, the number
+/// and caption below it.
+class _TileGrid extends StatelessWidget {
+  final List<_Tile> tiles;
+  const _TileGrid({required this.tiles});
   @override
-  Widget build(BuildContext context) => Panel(
-    padding: const EdgeInsets.all(Space.lg),
-    child: Semantics(
-      label: '$label: $value. $note',
-      excludeSemantics: true,
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var i = 0; i < tiles.length; i += 2) ...[
+        if (i > 0) const SizedBox(height: Space.md),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: tiles[i]),
+              const SizedBox(width: Space.md),
+              Expanded(child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox()),
+            ],
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
+class _Tile extends StatelessWidget {
+  final Emoji emoji;
+  final Color color;
+  final String label, value, note;
+  const _Tile({required this.emoji, required this.color, required this.label, required this.value, required this.note});
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '$label: $value. $note',
+    excludeSemantics: true,
+    child: Panel(
+      padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(label, style: context.type.labelMedium),
-          const SizedBox(height: Space.xs),
-          Text(value, style: context.type.headlineMedium),
-          Text(note, style: context.type.bodySmall),
+          Container(
+            height: 96,
+            margin: const EdgeInsets.all(6),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.md + 2)),
+            child: Center(child: EmojiArt(emoji, size: 64)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.md + 2, Space.xs, Space.md, Space.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: context.type.labelMedium),
+                const SizedBox(height: 2),
+                Text(value, style: context.type.headlineSmall),
+                const SizedBox(height: 2),
+                Text(note, style: context.type.bodySmall),
+              ],
+            ),
+          ),
         ],
       ),
     ),
@@ -272,7 +339,7 @@ class _LengthBars extends StatelessWidget {
                         height: 22,
                         alignment: Alignment.centerRight,
                         padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-                        decoration: BoxDecoration(color: context.tone.periodSoft, borderRadius: BorderRadius.circular(Radii.sm)),
+                        decoration: BoxDecoration(color: context.tone.periodSoft, borderRadius: BorderRadius.circular(Radii.pill)),
                         child: Text('${c.length}', style: context.type.bodySmall?.copyWith(color: context.tone.ink, fontWeight: FontWeight.w600)),
                       ),
                     ),

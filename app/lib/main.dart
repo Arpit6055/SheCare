@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 
 import 'backup_page.dart';
 import 'domain.dart';
@@ -10,6 +10,7 @@ import 'modes.dart';
 import 'period_actions.dart';
 import 'reminders.dart';
 import 'reports.dart';
+import 'ui/art.dart';
 import 'ui/calendar_view.dart';
 import 'ui/insights_view.dart';
 import 'ui/lock_page.dart';
@@ -27,7 +28,20 @@ const platform = MethodChannel('app.avela/privacy');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  registerLicenses();
   runApp(const Avela());
+}
+
+/// Adds the bundled font and illustration licences to the in-app licence page.
+void registerLicenses() {
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      ['Fluent Emoji (Microsoft)'],
+      await rootBundle.loadString('assets/licenses/fluentui-emoji-LICENSE.txt'),
+    );
+    yield LicenseEntryWithLineBreaks(['Plus Jakarta Sans'], await rootBundle.loadString('assets/fonts/PlusJakartaSans-OFL.txt'));
+    yield LicenseEntryWithLineBreaks(['Noto Sans'], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
 }
 
 class Avela extends StatefulWidget {
@@ -266,8 +280,9 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
   }
 }
 
-/// Three destinations: Today (answers + action), Calendar (plan and edit),
-/// Insights (history and trends). Settings sits behind one icon.
+/// Four destinations behind a floating group of round buttons: Today,
+/// Calendar, Insights and Settings. No app bar: each tab draws its own header
+/// on the gradient canvas.
 class Shell extends StatefulWidget {
   final bool hasPin;
   final Future<void> Function(bool) onBiometric;
@@ -279,52 +294,142 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int tab = 0;
 
-  void openSettings() {
-    final scope = AppScope.of(context);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ListenableScope(
-          parent: scope,
-          builder: (s) => SettingsPage(scope: s, onBiometric: widget.onBiometric),
-        ),
-      ),
-    );
+  void go(int i) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    if (i != tab) HapticFeedback.selectionClick();
+    setState(() => tab = i);
   }
 
   @override
   Widget build(BuildContext context) {
-    final titles = [DateFormat('EEEE, MMMM d').format(DateTime.now()), 'Calendar', 'Insights'];
+    final scope = AppScope.of(context);
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: Text(
-          tab == 0 ? titles[0].toUpperCase() : titles[tab],
-          style: tab == 0 ? context.type.labelMedium : context.type.headlineMedium,
-        ),
-        actions: [
-          IconButton(tooltip: 'Settings', icon: const Icon(Icons.tune), onPressed: openSettings),
-          const SizedBox(width: Space.sm),
-        ],
-      ),
       body: Atmosphere(
-        child: SafeArea(
-          child: IndexedStack(
-            index: tab,
-            children: [TodayView(onOpenSettings: openSettings), const CalendarView(), const InsightsView()],
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: SafeArea(
+                bottom: false,
+                child: IndexedStack(
+                  index: tab,
+                  children: [
+                    TodayView(onOpenSettings: () => go(3), onOpenCalendar: () => go(1)),
+                    const CalendarView(),
+                    const InsightsView(),
+                    SettingsPage(scope: scope, onBiometric: widget.onBiometric, embedded: true),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: Space.lg),
+                  child: FloatingNav(index: tab, onSelect: go),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The floating navigation: four 52 dp circles, white with a hairline and a
+/// soft shadow; the active one is solid black with a white icon. Each has a
+/// 56 dp touch target, a tooltip and a selected state for TalkBack.
+class FloatingNav extends StatelessWidget {
+  final int index;
+  final ValueChanged<int> onSelect;
+  const FloatingNav({super.key, required this.index, required this.onSelect});
+
+  static const items = [
+    (Icons.water_drop, Icons.water_drop_outlined, 'Today'),
+    (Icons.calendar_month, Icons.calendar_month_outlined, 'Calendar'),
+    (Icons.auto_graph, Icons.auto_graph_outlined, 'Insights'),
+    (Icons.tune, Icons.tune, 'Settings'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    return Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.dark ? Palette.nightCard.withValues(alpha: .92) : Colors.white.withValues(alpha: .72),
+          borderRadius: BorderRadius.circular(Radii.pill),
+          border: Border.all(color: t.line.withValues(alpha: .8)),
+          boxShadow: t.shadow,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < items.length; i++)
+                _NavButton(
+                  icon: i == index ? items[i].$1 : items[i].$2,
+                  label: items[i].$3,
+                  selected: i == index,
+                  onTap: () => onSelect(i),
+                ),
+            ],
           ),
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) {
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-          setState(() => tab = i);
-        },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.radio_button_unchecked), selectedIcon: Icon(Icons.trip_origin), label: 'Today'),
-          NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Calendar'),
-          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Insights'),
-        ],
+    );
+  }
+}
+
+class _NavButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _NavButton({required this.icon, required this.label, required this.selected, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 30,
+          child: SizedBox.square(
+            dimension: 58,
+            child: Center(
+              child: AnimatedScale(
+                scale: selected ? 1 : .94,
+                duration: Motion.of(context, Motion.medium),
+                curve: Motion.spring,
+                child: AnimatedContainer(
+                duration: Motion.of(context, Motion.medium),
+                curve: Motion.enter,
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? t.action : t.card,
+                  border: Border.all(color: selected ? t.action : t.line),
+                  boxShadow: selected ? t.softShadow : const [],
+                ),
+                child: Icon(icon, size: 23, color: selected ? t.onAction : t.ink),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -381,7 +486,10 @@ class _ListenableScopeState extends State<ListenableScope> {
 class SettingsPage extends StatefulWidget {
   final AppScope scope;
   final Future<void> Function(bool) onBiometric;
-  const SettingsPage({super.key, required this.scope, required this.onBiometric});
+
+  /// Shown as a tab inside [Shell] rather than as a pushed page.
+  final bool embedded;
+  const SettingsPage({super.key, required this.scope, required this.onBiometric, this.embedded = false});
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -438,14 +546,14 @@ class _SettingsPageState extends State<SettingsPage> {
       value: value,
       onChanged: onChanged,
     );
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(title: Text('Settings', style: context.type.headlineMedium)),
-      body: Atmosphere(
-        child: SafeArea(
-          child: ListView(
-        padding: const EdgeInsets.only(bottom: Space.xxl),
+    final list = ListView(
+        padding: EdgeInsets.only(bottom: widget.embedded ? navClearance : Space.xxl),
         children: [
+          if (widget.embedded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, 0),
+              child: Semantics(header: true, child: Text('Settings', style: context.type.headlineLarge)),
+            ),
           const SectionLabel('Privacy & lock'),
           toggle(
             'App lock',
@@ -620,15 +728,23 @@ class _SettingsPageState extends State<SettingsPage> {
               style: context.type.bodySmall,
             ),
           ),
+          link(Icons.article_outlined, 'Open-source licences', 'Fonts, illustrations and libraries SheCare uses',
+              () => showLicensePage(context: context, applicationName: 'SheCare', applicationIcon: const Padding(
+                    padding: EdgeInsets.all(Space.md),
+                    child: BrandMark(size: 56),
+                  ))),
           if (hasPin == true)
             Padding(
               padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, 0),
               child: OutlinedButton.icon(onPressed: scope.lock, icon: const Icon(Icons.lock_outline), label: const Text('Lock now')),
             ),
         ],
-      ),
-        ),
-      ),
+      );
+    if (widget.embedded) return list;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(title: Text('Settings', style: context.type.headlineMedium)),
+      body: Atmosphere(child: SafeArea(child: list)),
     );
   }
 }

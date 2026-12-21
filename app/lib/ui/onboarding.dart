@@ -192,39 +192,70 @@ class _OnboardingState extends State<Onboarding> {
   );
 
   Widget welcome(BuildContext context) {
-    Widget point(IconData icon, String title, String body) => Padding(
-      padding: const EdgeInsets.only(bottom: Space.lg),
+    final t = context.tone;
+    Widget point(Emoji emoji, String title, String body) => Padding(
+      padding: const EdgeInsets.only(bottom: Space.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconBadge(icon, color: context.tone.period, background: context.tone.periodSoft, size: 40),
-          const SizedBox(width: Space.lg),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: t.card, shape: BoxShape.circle, border: Border.all(color: t.line)),
+            child: Center(child: EmojiArt(emoji, size: 26)),
+          ),
+          const SizedBox(width: Space.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: context.type.titleMedium),
                 const SizedBox(height: 2),
-                Text(body, style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft)),
+                Text(body, style: context.type.bodyMedium?.copyWith(color: t.inkSoft)),
               ],
             ),
           ),
         ],
       ),
     );
-    return frame(
-      context,
-      art: const Center(child: Illustration(Art.welcome, size: 168)),
-      title: 'A calm, private place for your cycle',
-      body: 'SheCare learns your rhythm from what you log, and keeps it all on this phone.',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        point(Icons.lock_outline, 'Stays on this phone', 'Encrypted on this device. No account, no cloud, no ads or tracking.'),
-        point(Icons.blur_on, 'Estimates, not certainty', 'Dates are calendar estimates. They get sharper with every period you add.'),
-        point(Icons.health_and_safety_outlined, 'Not for contraception', 'SheCare can\'t confirm ovulation, prevent pregnancy or diagnose anything.'),
-      ],
-      actions: [
-        FilledButton(onPressed: () => go(1), child: const Text('I understand, let\'s start')),
-        TextButton(onPressed: widget.onRecover, child: const Text('Restore from an encrypted backup')),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(Space.xl, Space.md, Space.xl, Space.lg),
+            children: [
+              const Align(alignment: Alignment.centerLeft, child: Wordmark(size: 22)),
+              const SizedBox(height: Space.sm),
+              const _WelcomeHero(),
+              const SizedBox(height: Space.lg),
+              Semantics(
+                header: true,
+                child: Text('A calm, private place\nfor your cycle', style: context.type.headlineLarge, textAlign: TextAlign.center),
+              ),
+              const SizedBox(height: Space.sm),
+              Text(
+                'SheCare learns your rhythm from what you log, and keeps it all on this phone.',
+                style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Space.xl),
+              point(Emoji.locked, 'Stays on this phone', 'Encrypted on this device. No account, no cloud, no ads or tracking.'),
+              point(Emoji.sparkles, 'Estimates, not certainty', 'Dates are calendar estimates. They get sharper with every period you add.'),
+              point(Emoji.shield, 'Not for contraception', 'SheCare can\'t confirm ovulation, prevent pregnancy or diagnose anything.'),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(onPressed: () => go(1), child: const Text('I understand, let\'s start')),
+              TextButton(onPressed: widget.onRecover, child: const Text('Restore from an encrypted backup')),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -240,6 +271,7 @@ class _OnboardingState extends State<Onboarding> {
     ];
     return frame(
       context,
+      art: const EmojiArt(Emoji.lotus, size: 72),
       title: 'What fits best right now?',
       body: 'This shapes what SheCare estimates. You can change it any time in Settings.',
       children: [
@@ -279,6 +311,7 @@ class _OnboardingState extends State<Onboarding> {
   Widget history(BuildContext context) => frame(
     context,
     flush: true,
+    art: const EmojiArt(Emoji.calendar, size: 72),
     title: 'When were your last periods?',
     body: 'Tap a first day, then a last day. One period is a fine start; each extra one you remember sharpens the estimate.',
     children: [
@@ -299,6 +332,7 @@ class _OnboardingState extends State<Onboarding> {
 
   Widget pregnancy(BuildContext context) => frame(
     context,
+    art: const EmojiArt(Emoji.pinkHeart, size: 72),
     title: 'Your pregnancy baseline',
     body: 'Add an estimated due date or the first day of your last period. Both are optional.',
     children: [
@@ -342,8 +376,9 @@ class _OnboardingState extends State<Onboarding> {
 
   Widget fertilityStep(BuildContext context) => frame(
     context,
+    art: const EmojiArt(Emoji.cherryBlossom, size: 72),
     title: 'Show estimated fertile days?',
-    body: 'Some people use these to plan for pregnancy or to understand their body. They are calendar estimates, shown in sage on the calendar.',
+    body: 'Some people use these to plan for pregnancy or to understand their body. They are calendar estimates, shown in soft purple on the calendar.',
     children: [
       _Option(icon: Icons.spa_outlined, label: 'Yes, show them', detail: 'Estimated ovulation and fertile window', selected: fertility, onTap: () => setState(() => fertility = true)),
       const SizedBox(height: Space.sm),
@@ -363,6 +398,8 @@ class _OnboardingState extends State<Onboarding> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const EmojiDisc(Emoji.locked, size: 96),
+              const SizedBox(height: Space.md),
               PinSetup(
                 title: 'Lock with a PIN?',
                 subtitle: 'Optional. Your records stay encrypted either way; 4 digits keep others out of SheCare on your unlocked phone. No email reset, so keep a backup.',
@@ -389,9 +426,9 @@ class _Progress extends StatelessWidget {
           child: AnimatedContainer(
             duration: Motion.of(context, Motion.medium),
             margin: const EdgeInsets.symmetric(horizontal: 3),
-            height: 5,
+            height: 4,
             decoration: BoxDecoration(
-              color: i <= index ? context.tone.period : context.tone.line,
+              color: i <= index ? context.tone.action : context.tone.ink.withValues(alpha: .12),
               borderRadius: BorderRadius.circular(Radii.pill),
             ),
           ),
@@ -415,10 +452,10 @@ class _Option extends StatelessWidget {
       selected: selected,
       inMutuallyExclusiveGroup: true,
       child: Material(
-        color: selected ? t.periodSoft : t.card.withValues(alpha: .85),
+        color: t.card,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.md),
-          side: BorderSide(color: selected ? t.period : t.line, width: selected ? 1.6 : 1.2),
+          side: BorderSide(color: selected ? t.ink : t.line, width: selected ? 1.8 : 1.2),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(Radii.md),
@@ -427,7 +464,7 @@ class _Option extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
             child: Row(
               children: [
-                Icon(icon, color: selected ? t.period : t.inkSoft),
+                Icon(icon, color: t.ink),
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Column(
@@ -441,7 +478,7 @@ class _Option extends StatelessWidget {
                 AnimatedOpacity(
                   opacity: selected ? 1 : 0,
                   duration: Motion.of(context, Motion.short),
-                  child: Icon(Icons.check_circle, color: t.period),
+                  child: Icon(Icons.check_circle, color: t.ink),
                 ),
               ],
             ),
@@ -450,4 +487,62 @@ class _Option extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The welcome hero: a huge display word with the 3D heart rising through it,
+/// on the stronger "bloom" mesh. Decorative; the name is read from the
+/// wordmark above.
+class _WelcomeHero extends StatelessWidget {
+  const _WelcomeHero();
+  @override
+  Widget build(BuildContext context) {
+    final ink = context.tone.ink;
+    final style = TextStyle(fontFamily: sans, fontWeight: FontWeight.w700, fontSize: 104, height: .92, letterSpacing: -5, color: ink);
+    return ExcludeSemantics(
+      child: AspectRatio(
+        aspectRatio: 1.12,
+        child: LayoutBuilder(
+          builder: (context, box) => Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: 0,
+                top: box.maxHeight * .02,
+                width: box.maxWidth * .62,
+                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('she', textScaler: TextScaler.noScaling, style: style)),
+              ),
+              Positioned(
+                right: 0,
+                bottom: box.maxHeight * .02,
+                width: box.maxWidth * .86,
+                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text('care.', textScaler: TextScaler.noScaling, style: style)),
+              ),
+              Positioned(
+                left: box.maxWidth * .24,
+                top: box.maxHeight * .1,
+                width: box.maxWidth * .6,
+                height: box.maxWidth * .6,
+                child: const _FloatingHeart(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingHeart extends StatelessWidget {
+  const _FloatingHeart();
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(child: EmojiArt(Emoji.sparklingHeart, size: box.maxWidth)),
+        Positioned(right: -box.maxWidth * .08, top: box.maxWidth * .02, child: EmojiArt(Emoji.cherryBlossom, size: box.maxWidth * .3)),
+        Positioned(left: -box.maxWidth * .06, bottom: box.maxWidth * .04, child: EmojiArt(Emoji.sparkles, size: box.maxWidth * .26)),
+      ],
+    ),
+  );
 }

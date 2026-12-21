@@ -1,238 +1,252 @@
-// Original spot illustrations, drawn in code (zero assets, zero packages).
-// One visual language: soft filled shapes in the palette's tints, a single
-// 2.2 px ink-soft line weight, a clay accent used sparingly. They appear only
-// at emotional anchors (welcome, empty states, recall, late, privacy) and
-// never in dense data views. Purely decorative: excluded from semantics.
+// Illustrations and brand marks.
+//
+// Illustrations are Microsoft Fluent Emoji 3D (MIT licence, see
+// THIRD_PARTY_NOTICES.md), shipped as WebP at 1x / 2x / 3x of an 84 dp base
+// and decoded at the size they are drawn (cacheWidth/cacheHeight) so a 3D
+// image never costs more memory than its pixels on screen. They appear at
+// emotional anchors only (welcome, ring centre, empty states, insight tiles,
+// lock, late-period reassurance) and are excluded from semantics.
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import 'tokens.dart';
 
+/// The bundled 3D illustrations.
+enum Emoji {
+  dropOfBlood('drop_of_blood'),
+  pinkHeart('pink_heart'),
+  sparklingHeart('sparkling_heart'),
+  sparkles('sparkles'),
+  calendar('spiral_calendar'),
+  cherryBlossom('cherry_blossom'),
+  tulip('tulip'),
+  hibiscus('hibiscus'),
+  hotBeverage('hot_beverage'),
+  teacup('teacup_without_handle'),
+  droplet('droplet'),
+  pill('pill'),
+  moon('crescent_moon'),
+  sun('sun'),
+  sleeping('sleeping_face'),
+  relieved('relieved_face'),
+  seedling('seedling'),
+  pottedPlant('potted_plant'),
+  locked('locked'),
+  shield('shield'),
+  barChart('bar_chart'),
+  thermometer('thermometer'),
+  bell('bell'),
+  key('key'),
+  lotus('lotus'),
+  memo('memo');
+
+  final String file;
+  const Emoji(this.file);
+  String get asset => 'assets/emoji/$file.webp';
+}
+
+/// Decodes the illustrations shown on the first screens before they are
+/// needed, so they never pop in.
+Future<void> precacheIllustrations(BuildContext context, {Iterable<Emoji> which = Emoji.values}) async {
+  final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 3;
+  for (final e in which) {
+    await precacheImage(_provider(e, 120, dpr), context);
+  }
+}
+
+ImageProvider _provider(Emoji e, double size, double dpr) {
+  // Sources top out at 252 px; never ask the decoder for more.
+  final px = math.min(252, (size * dpr).round());
+  return ResizeImage(AssetImage(e.asset), width: px, height: px, allowUpscaling: false);
+}
+
+/// One 3D illustration at [size] dp. Decorative.
+class EmojiArt extends StatelessWidget {
+  final Emoji emoji;
+  final double size;
+  const EmojiArt(this.emoji, {super.key, this.size = 84});
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 3;
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: size,
+        child: Image(
+          image: _provider(emoji, size, dpr),
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
+}
+
+/// A 3D illustration resting on a soft gradient disc with a gentle floor
+/// shadow: the hero treatment used in the ring centre and empty states.
+class EmojiDisc extends StatelessWidget {
+  final Emoji emoji;
+  final double size;
+  final List<Color>? colors;
+  const EmojiDisc(this.emoji, {super.key, this.size = 120, this.colors});
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    final c = colors ?? (t.dark ? [const Color(0xFF3A2234), const Color(0xFF2A1F33)] : [const Color(0xFFFFE6EE), const Color(0xFFF6E6FB)]);
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: size,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(center: const Alignment(-.3, -.4), radius: .95, colors: c),
+          ),
+          child: Center(child: EmojiArt(emoji, size: size * .62)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Older call sites name scenes; each maps to one illustration.
 enum Art { welcome, emptyCycle, recall, calm, privacy, growth }
 
 class Illustration extends StatelessWidget {
   final Art art;
   final double size;
   const Illustration(this.art, {super.key, this.size = 160});
+  static Emoji emojiFor(Art a) => switch (a) {
+    Art.welcome => Emoji.sparklingHeart,
+    Art.emptyCycle => Emoji.calendar,
+    Art.recall => Emoji.calendar,
+    Art.calm => Emoji.teacup,
+    Art.privacy => Emoji.locked,
+    Art.growth => Emoji.seedling,
+  };
+  @override
+  Widget build(BuildContext context) => EmojiDisc(emojiFor(art), size: size);
+}
+
+// ── Brand ────────────────────────────────────────────────────────────────
+
+/// The "s." mark gradient (top-left peach → pink → lilac).
+const markGradient = [Color(0xFFFFC9B5), Color(0xFFF47FA8), Color(0xFFB57BEA)];
+
+/// The wordmark's dot gradient.
+const dotGradient = [Color(0xFFFF9A7A), Color(0xFFE8457F), Color(0xFF9B5DE5)];
+
+/// Lowercase "s" from Plus Jakarta Sans 800, outlined, on the 108-unit
+/// adaptive-icon canvas (the same path as the Android launcher icon).
+const _sPath =
+    'M48.644,73.672Q43.604,73.672 39.880,71.292Q36.156,68.912 34.812,64.880L40.972,61.968Q42.148,64.432 44.164,65.832'
+    'Q46.180,67.232 48.644,67.232Q50.436,67.232 51.388,66.504Q52.340,65.776 52.340,64.488Q52.340,63.816 52.004,63.340'
+    'Q51.668,62.864 50.996,62.472Q50.324,62.080 49.316,61.800L44.108,60.344Q40.356,59.280 38.340,56.900Q36.324,54.520 36.324,51.272'
+    'Q36.324,48.416 37.780,46.288Q39.236,44.160 41.868,42.956Q44.500,41.752 47.916,41.752Q52.396,41.752 55.784,43.852'
+    'Q59.172,45.952 60.572,49.760L54.356,52.672Q53.684,50.768 51.920,49.620Q50.156,48.472 47.916,48.472Q46.292,48.472 45.368,49.144'
+    'Q44.444,49.816 44.444,50.992Q44.444,51.608 44.780,52.112Q45.116,52.616 45.872,53.008Q46.628,53.400 47.748,53.736'
+    'L52.620,55.192Q56.428,56.312 58.444,58.580Q60.460,60.848 60.460,64.152Q60.460,67.008 58.976,69.136Q57.492,71.264 54.860,72.468'
+    'Q52.228,73.672 48.644,73.672Z';
+
+Path _parse(String d) {
+  final p = Path();
+  final re = RegExp(r'([MQLZ])([^MQLZ]*)');
+  for (final m in re.allMatches(d)) {
+    final n = RegExp(r'-?\d+(?:\.\d+)?').allMatches(m.group(2)!).map((x) => double.parse(x.group(0)!)).toList();
+    switch (m.group(1)) {
+      case 'M':
+        p.moveTo(n[0], n[1]);
+      case 'L':
+        p.lineTo(n[0], n[1]);
+      case 'Q':
+        p.quadraticBezierTo(n[0], n[1], n[2], n[3]);
+      case 'Z':
+        p.close();
+    }
+  }
+  return p;
+}
+
+final _s = _parse(_sPath);
+
+/// The app mark: white "s." on the brand gradient, in a circle or squircle.
+class BrandMark extends StatelessWidget {
+  final double size;
+  final bool circle;
+  const BrandMark({super.key, this.size = 44, this.circle = true});
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: RepaintBoundary(
-      child: SizedBox.square(
-        dimension: size,
-        child: CustomPaint(painter: _ArtPainter(art, context.tone)),
-      ),
-    ),
+    child: RepaintBoundary(child: CustomPaint(size: Size.square(size), painter: _MarkPainter(circle))),
   );
 }
 
-class _ArtPainter extends CustomPainter {
-  final Art art;
-  final Tone t;
-  _ArtPainter(this.art, this.t);
-
-  late Size s;
-  Offset p(double x, double y) => Offset(x * s.width, y * s.height);
-  double u(double v) => v * s.width;
-
-  Paint fill(Color c, [double a = 1]) => Paint()..color = c.withValues(alpha: a);
-  Paint stroke([Color? c, double w = 2.2]) => Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = w * s.width / 160
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round
-    ..color = c ?? t.inkSoft.withValues(alpha: .85);
-
-  void blob(Canvas c, Offset center, double r, Color color, [double a = 1, double wobble = .08, int seed = 3]) {
-    final path = Path();
-    const n = 9;
-    for (var i = 0; i <= n; i++) {
-      final ang = i / n * 2 * math.pi;
-      final rr = r * (1 + wobble * math.sin(ang * seed + seed));
-      final pt = center + Offset(math.cos(ang) * rr, math.sin(ang) * rr);
-      if (i == 0) {
-        path.moveTo(pt.dx, pt.dy);
-      } else {
-        final prevAng = (i - .5) / n * 2 * math.pi;
-        final cr = r * (1 + wobble * math.cos(prevAng * seed));
-        path.quadraticBezierTo(center.dx + math.cos(prevAng) * cr * 1.04, center.dy + math.sin(prevAng) * cr * 1.04, pt.dx, pt.dy);
-      }
-    }
-    c.drawPath(path..close(), fill(color, a));
+class _MarkPainter extends CustomPainter {
+  final bool circle;
+  _MarkPainter(this.circle);
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Show the launcher's visible 72x72 window of the 108 canvas.
+    final k = size.width / 72;
+    canvas.scale(k);
+    canvas.translate(-18, -18);
+    final r = const Rect.fromLTWH(18, 18, 72, 72);
+    final clip = circle ? (Path()..addOval(r)) : (Path()..addRRect(RRect.fromRectAndRadius(r, const Radius.circular(18))));
+    canvas.clipPath(clip);
+    canvas.drawRect(r, Paint()..shader = ui.Gradient.linear(r.topLeft, r.bottomRight, markGradient, const [0, .5, 1]));
+    canvas.drawRect(
+      r,
+      Paint()
+        ..shader = ui.Gradient.radial(const Offset(18 + 72 * .3, 18 + 72 * .25), 40, [
+          Colors.white.withValues(alpha: .45),
+          Colors.white.withValues(alpha: 0),
+        ]),
+    );
+    final white = Paint()..color = Colors.white;
+    canvas.drawPath(_s, white);
+    canvas.drawCircle(const Offset(69, 68), 5.8, white);
   }
 
   @override
-  void paint(Canvas c, Size size) {
-    s = size;
-    switch (art) {
-      case Art.welcome:
-        _welcome(c);
-      case Art.emptyCycle:
-        _empty(c);
-      case Art.recall:
-        _recall(c);
-      case Art.calm:
-        _calm(c);
-      case Art.privacy:
-        _privacy(c);
-      case Art.growth:
-        _growth(c);
-    }
-  }
+  bool shouldRepaint(_MarkPainter old) => old.circle != circle;
+}
 
-  /// A cycle ring of 28 beads with a crescent and a sprig: the whole app in
-  /// one mark.
-  void _welcome(Canvas c) {
-    blob(c, p(.5, .52), u(.42), t.glows[0], t.dark ? .9 : 1, .06, 4);
-    blob(c, p(.3, .7), u(.2), t.fertileSoft, .95, .1, 2);
-    final center = p(.5, .5), r = u(.33);
-    for (var i = 0; i < 28; i++) {
-      final a = -math.pi / 2 + i / 28 * 2 * math.pi;
-      final pt = center + Offset(math.cos(a) * r, math.sin(a) * r);
-      final isPeriod = i < 5, isFertile = i >= 10 && i <= 15;
-      c.drawCircle(
-        pt,
-        u(isPeriod ? .028 : .02),
-        isPeriod ? fill(t.period) : isFertile ? fill(t.fertile, .8) : fill(t.inkSoft, .35),
-      );
-    }
-    // Crescent.
-    final moon = Path()..addOval(Rect.fromCircle(center: center, radius: u(.17)));
-    final bite = Path()..addOval(Rect.fromCircle(center: center + Offset(u(.07), -u(.04)), radius: u(.15)));
-    c.drawPath(Path.combine(PathOperation.difference, moon, bite), fill(t.plum, t.dark ? .9 : .85));
-    // Sprig.
-    final stem = Path()
-      ..moveTo(p(.62, .9).dx, p(.62, .9).dy)
-      ..quadraticBezierTo(p(.7, .78).dx, p(.7, .78).dy, p(.8, .72).dx, p(.8, .72).dy);
-    c.drawPath(stem, stroke(t.fertile));
-    for (final (x, y, a) in [(.68, .8, -.6), (.75, .74, -.2), (.71, .86, .5)]) {
-      c.save();
-      c.translate(p(x, y).dx, p(x, y).dy);
-      c.rotate(a);
-      c.drawOval(Rect.fromCenter(center: Offset.zero, width: u(.09), height: u(.045)), fill(t.fertile, .75));
-      c.restore();
-    }
-  }
-
-  /// An open ring waiting for its first bead: nothing logged yet.
-  void _empty(Canvas c) {
-    blob(c, p(.5, .52), u(.4), t.glows[0], t.dark ? .8 : 1, .07, 5);
-    final center = p(.5, .5), r = u(.3);
-    final ring = stroke(t.inkSoft.withValues(alpha: .55), 2.2);
-    const dashes = 22;
-    for (var i = 0; i < dashes; i++) {
-      final a0 = -math.pi / 2 + i / dashes * 2 * math.pi;
-      c.drawArc(Rect.fromCircle(center: center, radius: r), a0 + .05, 2 * math.pi / dashes * .45, false, ring);
-    }
-    // One clay drop at the top: "start here".
-    final top = center + Offset(0, -r);
-    final drop = Path()
-      ..moveTo(top.dx, top.dy - u(.1))
-      ..quadraticBezierTo(top.dx + u(.075), top.dy, top.dx, top.dy + u(.05))
-      ..quadraticBezierTo(top.dx - u(.075), top.dy, top.dx, top.dy - u(.1));
-    c.drawPath(drop, fill(t.period));
-    c.drawCircle(center, u(.1), fill(t.fertileSoft));
-    c.drawCircle(center, u(.1), stroke(t.fertile.withValues(alpha: .6), 1.6));
-    c.drawLine(center + Offset(-u(.035), 0), center + Offset(u(.035), 0), stroke(t.fertile, 2.2));
-    c.drawLine(center + Offset(0, -u(.035)), center + Offset(0, u(.035)), stroke(t.fertile, 2.2));
-  }
-
-  /// Three stacked month cards, the top one with a clay run of days.
-  void _recall(Canvas c) {
-    blob(c, p(.5, .55), u(.42), t.glows[2], t.dark ? .9 : 1, .07, 3);
-    final r = Radius.circular(u(.06));
-    for (var i = 2; i >= 0; i--) {
-      final rect = Rect.fromLTWH(u(.2 + i * .05), u(.24 - i * .06), u(.56), u(.5));
-      c.drawRRect(RRect.fromRectAndRadius(rect, r), fill(i == 0 ? t.card : t.raised, i == 0 ? 1 : .9));
-      c.drawRRect(RRect.fromRectAndRadius(rect, r), stroke(t.inkSoft.withValues(alpha: i == 0 ? .6 : .3), 1.6));
-    }
-    final top = Rect.fromLTWH(u(.2), u(.24), u(.56), u(.5));
-    for (var row = 0; row < 4; row++) {
-      for (var col = 0; col < 6; col++) {
-        final ctr = Offset(top.left + u(.07) + col * u(.085), top.top + u(.12) + row * u(.095));
-        final period = row == 1 && col >= 1 && col <= 4;
-        final est = row == 3 && col >= 2 && col <= 4;
-        if (period) {
-          c.drawCircle(ctr, u(.032), fill(t.period));
-        } else if (est) {
-          c.drawCircle(ctr, u(.03), fill(t.periodSoft));
-          c.drawCircle(ctr, u(.03), stroke(t.predicted, 1.2));
-        } else {
-          c.drawCircle(ctr, u(.012), fill(t.inkSoft, .35));
-        }
-      }
-    }
-  }
-
-  /// A low sun on a calm horizon: reassurance when a period is late.
-  void _calm(Canvas c) {
-    blob(c, p(.5, .5), u(.42), t.glows[0], t.dark ? .8 : 1, .05, 2);
-    final horizon = u(.62);
-    c.save();
-    c.clipRect(Rect.fromLTWH(0, 0, s.width, horizon));
-    c.drawCircle(p(.5, .66), u(.2), fill(t.periodSoft));
-    c.drawCircle(p(.5, .66), u(.2), stroke(t.predicted.withValues(alpha: .7), 1.8));
-    c.restore();
-    for (var i = 0; i < 3; i++) {
-      final y = horizon + u(.07) * i;
-      final path = Path()..moveTo(u(.18 + i * .06), y);
-      for (var x = .18 + i * .06; x < .82 - i * .06; x += .08) {
-        path.quadraticBezierTo(u(x + .02), y - u(.02), u(x + .04), y);
-        path.quadraticBezierTo(u(x + .06), y + u(.02), u(x + .08), y);
-      }
-      c.drawPath(path, stroke(i == 0 ? t.inkSoft.withValues(alpha: .7) : t.fertile.withValues(alpha: .6 - i * .15)));
-    }
-  }
-
-  /// A rounded shield with a keyhole inside soft rings: your space, closed.
-  void _privacy(Canvas c) {
-    final center = p(.5, .5);
-    final ringColor = t.dark ? Palette.plumNight : Palette.plumSoft;
-    for (var i = 3; i >= 1; i--) {
-      c.drawCircle(center, u(.14 + i * .09), fill(ringColor, .10 + (3 - i) * .06));
-    }
-    final w = u(.34), h = u(.4);
-    final top = center.dy - h / 2;
-    final shield = Path()
-      ..moveTo(center.dx, top)
-      ..quadraticBezierTo(center.dx + w * .35, top + h * .08, center.dx + w / 2, top + h * .1)
-      ..lineTo(center.dx + w / 2, top + h * .45)
-      ..quadraticBezierTo(center.dx + w / 2, top + h * .85, center.dx, top + h)
-      ..quadraticBezierTo(center.dx - w / 2, top + h * .85, center.dx - w / 2, top + h * .45)
-      ..lineTo(center.dx - w / 2, top + h * .1)
-      ..quadraticBezierTo(center.dx - w * .35, top + h * .08, center.dx, top)
-      ..close();
-    c.drawPath(shield, fill(t.dark ? Palette.nightCard : Palette.card));
-    c.drawPath(shield, stroke((t.dark ? Palette.plumNight : Palette.plum).withValues(alpha: .8), 2));
-    final k = center + Offset(0, -u(.02));
-    c.drawCircle(k, u(.04), fill(t.period));
-    final slot = Path()
-      ..moveTo(k.dx - u(.018), k.dy + u(.02))
-      ..lineTo(k.dx + u(.018), k.dy + u(.02))
-      ..lineTo(k.dx + u(.01), k.dy + u(.1))
-      ..lineTo(k.dx - u(.01), k.dy + u(.1))
-      ..close();
-    c.drawPath(slot, fill(t.period));
-  }
-
-  /// Bars that grow, the last ones still dashed: patterns arrive with time.
-  void _growth(Canvas c) {
-    blob(c, p(.5, .55), u(.4), t.glows[1], t.dark ? .9 : 1, .07, 4);
-    final base = u(.74);
-    final heights = [.18, .26, .22, .32, .28];
-    for (var i = 0; i < heights.length; i++) {
-      final x = u(.22 + i * .12);
-      final rect = RRect.fromRectAndRadius(Rect.fromLTWH(x, base - u(heights[i]), u(.08), u(heights[i])), Radius.circular(u(.04)));
-      if (i < 3) {
-        c.drawRRect(rect, fill(i == 2 ? t.period : t.periodSoft));
-      } else {
-        c.drawRRect(rect, stroke(t.predicted.withValues(alpha: .6), 1.4));
-      }
-    }
-    c.drawLine(Offset(u(.16), base + u(.02)), Offset(u(.84), base + u(.02)), stroke(t.inkSoft.withValues(alpha: .5), 1.6));
-  }
-
+/// "shecare." in Plus Jakarta Sans Bold with the gradient period.
+class Wordmark extends StatelessWidget {
+  final double size;
+  const Wordmark({super.key, this.size = 30});
   @override
-  bool shouldRepaint(_ArtPainter old) => old.art != art || old.t.brightness != t.brightness;
+  Widget build(BuildContext context) {
+    final ink = context.tone.ink;
+    return Semantics(
+      label: 'SheCare',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            'shecare',
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(fontFamily: sans, fontWeight: FontWeight.w700, fontSize: size, letterSpacing: -size * .034, color: ink, height: 1),
+          ),
+          Padding(
+            padding: EdgeInsets.only(left: size * .05, bottom: size * .1),
+            child: Container(
+              width: size * .24,
+              height: size * .24,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: dotGradient),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

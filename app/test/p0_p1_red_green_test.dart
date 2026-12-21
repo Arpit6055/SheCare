@@ -309,7 +309,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Calendar'));
+      await tester.tap(find.byTooltip('Calendar'));
       await tester.pumpAndSettle();
       expect(find.text('Period started here'), findsNothing);
 
@@ -453,6 +453,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Set age range for a closer check'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Set age range for a closer check'), findsOneWidget);
     });
 

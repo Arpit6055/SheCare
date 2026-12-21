@@ -62,17 +62,17 @@ class _CalendarViewState extends State<CalendarView> {
     final edit = editing;
     final canEdit = !isPregnant(scope.settings);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.xl),
+      padding: const EdgeInsets.fromLTRB(6, Space.md, 6, navClearance),
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+          padding: const EdgeInsets.fromLTRB(Space.lg - 2, 0, Space.xs, 0),
           child: Row(
             children: [
               Expanded(
                 child: Semantics(
                   header: true,
                   liveRegion: true,
-                  child: Text(DateFormat.yMMMM().format(month), style: context.type.headlineMedium),
+                  child: Text(DateFormat.yMMMM().format(month), style: context.type.headlineLarge),
                 ),
               ),
               IconButton(tooltip: 'Previous month', onPressed: () => shift(-1), icon: const Icon(Icons.chevron_left)),
@@ -81,7 +81,7 @@ class _CalendarViewState extends State<CalendarView> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+          padding: const EdgeInsets.symmetric(horizontal: Space.lg - 2),
           child: Wrap(
             spacing: Space.sm,
             runSpacing: Space.xs,
@@ -136,6 +136,10 @@ class _CalendarViewState extends State<CalendarView> {
             ),
           ),
         const SizedBox(height: Space.md),
+        Panel(
+          padding: const EdgeInsets.fromLTRB(1, Space.lg, 1, Space.lg),
+          child: Column(
+            children: [
         ExcludeSemantics(
           child: Row(
             children: [
@@ -178,6 +182,9 @@ class _CalendarViewState extends State<CalendarView> {
         ),
         const SizedBox(height: Space.md),
         _Legend(fertility: scope.showFertility && !(scope.state.estimate?.fertilitySuppressed ?? false)),
+            ],
+          ),
+        ),
         const SizedBox(height: Space.lg),
         if (edit == null)
           Padding(

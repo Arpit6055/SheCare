@@ -1,62 +1,91 @@
-// Design tokens and shared components: the "warm editorial" system.
+// Design tokens and shared components: the "2026 glass" system.
 //
-// Every screen takes colour, type, spacing, shape and motion from here so the
-// app reads as one product. Palette: paper, clay, sage and aubergine. Clay is
-// reserved for recorded bleeding and the one primary action on a screen;
-// estimates are always softer (tints, dashes), never solid clay. No pink wash.
+// Near-white canvas with a soft blush / lilac / peach mesh across the top of
+// each screen, one geometric grotesk (Plus Jakarta Sans, bundled), black pill
+// actions, white 28 dp cards and 3D illustrations at emotional anchors.
+//
+// Honesty rules carried over: recorded bleeding is solid magenta; anything
+// estimated is a softer or dashed version of the same hue; the fertile window
+// is always drawn as an estimate; there are no "safe days".
+//
+// Every text colour below was checked with the WCAG 2 formula against the
+// surfaces it sits on, including the brightest part of the top gradient.
 
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-/// Brand palette. Contrast ratios are against [ivory] (light) or [night]
-/// (dark) and were checked with the WCAG formula.
+/// Brand palette. Ratios in comments are WCAG contrast ratios.
 class Palette {
-  // Light.
-  static const ivory = Color(0xFFFBF6EF); // canvas
-  static const paper = Color(0xFFF3EBE1); // sunk surface, chips
-  static const card = Color(0xFFFFFCF8); // raised card
-  static const ink = Color(0xFF2A1F24); // 14.9:1
-  static const inkSoft = Color(0xFF5E5157); // 7.0:1
-  static const line = Color(0xFFE4D8CC);
+  // ── Light ──────────────────────────────────────────────────────────────
+  static const ivory = Color(0xFFF7F6F8); // canvas
+  static const paper = Color(0xFFF1EDF2); // sunk surface, chips, day pills
+  static const card = Color(0xFFFFFFFF); // raised card
+  static const ink = Color(0xFF141116); // 17.6:1 on canvas, 12.8:1 on blush
+  static const inkSoft = Color(0xFF5A5360); // 6.9:1 canvas, ≥5.0:1 on every gradient stop
+  static const line = Color(0xFFE6E1E8);
 
-  /// Recorded period. Solid fill. White text on it is 5.6:1.
-  static const period = Color(0xFFA14E3B); // 5.2:1 on ivory
-  static const periodSoft = Color(0xFFF2DBD2);
+  /// Recorded period: solid magenta. White text on it is 5.7:1, and it is
+  /// 5.2:1 as text on the canvas.
+  static const period = Color(0xFFC2255C);
 
-  /// Estimated period window. Dashed ring / soft hatch, never solid.
-  static const predicted = Color(0xFFB0634D); // 4.1:1, graphics only
+  /// Brighter magenta for large graphics only (the hero ring).
+  static const periodVivid = Color(0xFFE5457E);
+  static const periodSoft = Color(0xFFFBD9E5);
 
-  /// Estimated fertile window: sage tint. Estimated ovulation: sage ring.
-  static const fertile = Color(0xFF4F6C50); // 5.6:1
-  static const fertileSoft = Color(0xFFDDE7D8);
+  /// Estimated period window: dashed ring / soft hatch, never solid.
+  static const predicted = Color(0xFFE0679A);
 
-  /// Aubergine: privacy, lock and night accents.
-  static const plum = Color(0xFF4E3049);
-  static const plumSoft = Color(0xFFEADDE6);
+  /// Estimated fertile window: purple, always drawn as an estimate.
+  static const fertile = Color(0xFF7E43C4); // 5.9:1 on canvas
+  static const fertileVivid = Color(0xFFA35BE6); // graphics only
+  static const fertileSoft = Color(0xFFEBDDFA);
 
-  // Atmosphere glows (decorative only, never behind small text alone).
-  static const apricot = Color(0xFFF4D5C2);
-  static const sageMist = Color(0xFFDCE7D6);
-  static const sand = Color(0xFFF1E4D3);
+  /// The "rest of the cycle" track: warm beige.
+  static const rest = Color(0xFFEFE3D8);
 
-  // Dark.
-  static const night = Color(0xFF161216);
-  static const nightCard = Color(0xFF231C22);
-  static const nightRaised = Color(0xFF2B2329);
-  static const nightInk = Color(0xFFF4ECE7); // 16:1
-  static const nightInkSoft = Color(0xFFC9BDB9); // 10:1
-  static const nightLine = Color(0xFF3B3239);
-  static const periodNight = Color(0xFFE8937D); // 7.6:1
-  static const periodSoftNight = Color(0xFF4A2A25);
-  static const predictedNight = Color(0xFFD9826C);
-  static const fertileNight = Color(0xFFA2C29C); // 10:1
-  static const fertileSoftNight = Color(0xFF243127);
-  static const plumNight = Color(0xFFD7B4CF);
-  static const plumSoftNight = Color(0xFF3A2636);
-  static const glowPlum = Color(0xFF3B2335);
-  static const glowSage = Color(0xFF1C2A22);
-  static const glowClay = Color(0xFF3A2220);
+  /// Privacy accents.
+  static const plum = Color(0xFF4B2E5C);
+  static const plumSoft = Color(0xFFEDE3F3);
+
+  // The top mesh.
+  static const blush = Color(0xFFF9C9D6);
+  static const lilac = Color(0xFFE6CCF6);
+  static const peach = Color(0xFFFCD8C6);
+
+  // Pastel tile backgrounds (ink text on all of them is ≥ 12:1).
+  static const tileBlush = Color(0xFFFCE4EC);
+  static const tileLilac = Color(0xFFF0E6FB);
+  static const tilePeach = Color(0xFFFFEADF);
+  static const tileMint = Color(0xFFE3F3EC);
+
+  // Kept for older call sites: glows now feed the mesh.
+  static const apricot = peach;
+  static const sageMist = lilac;
+  static const sand = blush;
+
+  // ── Dark: deep plum-black with the same mesh at low alpha ──────────────
+  static const night = Color(0xFF151017);
+  static const nightCard = Color(0xFF211A24);
+  static const nightRaised = Color(0xFF2B2330);
+  static const nightInk = Color(0xFFF6F0F5); // 16.7:1
+  static const nightInkSoft = Color(0xFFC4B8C6); // 9.9:1
+  static const nightLine = Color(0xFF3A3040);
+  static const periodNight = Color(0xFFF0709B); // 6.7:1; dark text on it 6.7:1
+  static const periodSoftNight = Color(0xFF4A2333);
+  static const predictedNight = Color(0xFFE88AAE);
+  static const fertileNight = Color(0xFFC39BF0); // 8.3:1
+  static const fertileSoftNight = Color(0xFF33264A);
+  static const restNight = Color(0xFF3A3036);
+  static const plumNight = Color(0xFFD7B4E6);
+  static const plumSoftNight = Color(0xFF35263E);
+  static const glowPlum = Color(0xFF5A2A4A);
+  static const glowSage = Color(0xFF3E2A5C);
+  static const glowClay = Color(0xFF5A3A30);
+  static const tileBlushNight = Color(0xFF34202A);
+  static const tileLilacNight = Color(0xFF2B2238);
+  static const tilePeachNight = Color(0xFF342520);
+  static const tileMintNight = Color(0xFF1E2C27);
 }
 
 /// 4-point spacing scale.
@@ -64,17 +93,20 @@ class Space {
   static const xs = 4.0, sm = 8.0, md = 12.0, lg = 16.0, xl = 24.0, xxl = 32.0, xxxl = 48.0;
 }
 
-/// Expressive, soft geometry: big cards, pill chips, round keys.
+/// Soft geometry: 28 dp cards, pill actions, circular keys and nav.
 class Radii {
-  static const xs = 8.0, sm = 12.0, md = 18.0, lg = 28.0, xl = 36.0, pill = 999.0;
+  static const xs = 8.0, sm = 12.0, md = 20.0, lg = 28.0, xl = 36.0, pill = 999.0;
 }
+
+/// Room the floating navigation needs at the bottom of every tab.
+const navClearance = 104.0;
 
 /// Motion tokens. Everything collapses to zero when the system asks for
 /// reduced motion.
 class Motion {
   static const short = Duration(milliseconds: 160);
-  static const medium = Duration(milliseconds: 280);
-  static const long = Duration(milliseconds: 460);
+  static const medium = Duration(milliseconds: 320);
+  static const long = Duration(milliseconds: 900);
   static const enter = Curves.easeOutCubic;
   static const spring = Curves.easeOutBack;
   static bool reduced(BuildContext c) => MediaQuery.maybeDisableAnimationsOf(c) ?? false;
@@ -93,19 +125,32 @@ class Tone {
   Color get inkSoft => dark ? Palette.nightInkSoft : Palette.inkSoft;
   Color get line => dark ? Palette.nightLine : Palette.line;
   Color get period => dark ? Palette.periodNight : Palette.period;
+  Color get periodVivid => dark ? Palette.periodNight : Palette.periodVivid;
   Color get onPeriod => dark ? Palette.night : Colors.white;
   Color get periodSoft => dark ? Palette.periodSoftNight : Palette.periodSoft;
   Color get predicted => dark ? Palette.predictedNight : Palette.predicted;
   Color get fertile => dark ? Palette.fertileNight : Palette.fertile;
+  Color get fertileVivid => dark ? Palette.fertileNight : Palette.fertileVivid;
   Color get fertileSoft => dark ? Palette.fertileSoftNight : Palette.fertileSoft;
+  Color get rest => dark ? Palette.restNight : Palette.rest;
   Color get plum => dark ? Palette.plumNight : Palette.plum;
   Color get plumSoft => dark ? Palette.plumSoftNight : Palette.plumSoft;
-  List<Color> get glows => dark
-      ? const [Palette.glowPlum, Palette.glowSage, Palette.glowClay]
-      : const [Palette.apricot, Palette.sageMist, Palette.sand];
+
+  /// The primary action: black pill in light mode, white pill in dark.
+  Color get action => dark ? Palette.nightInk : Palette.ink;
+  Color get onAction => dark ? Palette.night : Colors.white;
+
+  /// Mesh stops: blush, lilac, peach.
+  List<Color> get glows => const [Palette.blush, Palette.lilac, Palette.peach];
+  List<Color> get tiles => dark
+      ? const [Palette.tileBlushNight, Palette.tileLilacNight, Palette.tilePeachNight, Palette.tileMintNight]
+      : const [Palette.tileBlush, Palette.tileLilac, Palette.tilePeach, Palette.tileMint];
   List<BoxShadow> get shadow => dark
       ? const []
-      : [BoxShadow(color: const Color(0xFF7A4A3A).withValues(alpha: .07), blurRadius: 24, offset: const Offset(0, 8))];
+      : [BoxShadow(color: const Color(0xFF3A1E3A).withValues(alpha: .06), blurRadius: 30, offset: const Offset(0, 12))];
+  List<BoxShadow> get softShadow => dark
+      ? const []
+      : [BoxShadow(color: const Color(0xFF3A1E3A).withValues(alpha: .08), blurRadius: 14, offset: const Offset(0, 4))];
 }
 
 extension ToneX on BuildContext {
@@ -113,20 +158,23 @@ extension ToneX on BuildContext {
   TextTheme get type => Theme.of(this).textTheme;
 }
 
-const serif = 'serif'; // Noto Serif on Android.
-const sans = 'Roboto';
+/// The one typeface, bundled (SIL OFL). No runtime font fetching.
+const sans = 'PlusJakartaSans';
+
+/// Kept so older call sites compile: display styles now use the same grotesk.
+const serif = sans;
 
 ThemeData buildTheme(Brightness b) {
   final t = Tone(b);
   final scheme = ColorScheme.fromSeed(seedColor: Palette.period, brightness: b).copyWith(
-    primary: t.period,
-    onPrimary: t.onPeriod,
+    primary: t.action,
+    onPrimary: t.onAction,
     primaryContainer: t.periodSoft,
     onPrimaryContainer: t.ink,
     secondary: t.fertile,
     secondaryContainer: t.fertileSoft,
     onSecondaryContainer: t.ink,
-    tertiary: t.plum,
+    tertiary: t.period,
     surface: t.bg,
     onSurface: t.ink,
     onSurfaceVariant: t.inkSoft,
@@ -137,28 +185,28 @@ ThemeData buildTheme(Brightness b) {
     surfaceContainer: t.raised,
     surfaceContainerHigh: t.raised,
     surfaceContainerHighest: t.raised,
-    error: b == Brightness.light ? const Color(0xFFA3302A) : const Color(0xFFFFB4A8),
+    error: b == Brightness.light ? const Color(0xFFB3261E) : const Color(0xFFFFB4A8),
   );
-  TextStyle s(double size, {FontWeight w = FontWeight.w400, double? h, Color? c, String f = sans, double ls = 0}) =>
-      TextStyle(fontFamily: f, fontSize: size, fontWeight: w, height: h, color: c ?? t.ink, letterSpacing: ls);
+  TextStyle s(double size, {FontWeight w = FontWeight.w400, double? h, Color? c, double ls = 0}) =>
+      TextStyle(fontFamily: sans, fontSize: size, fontWeight: w, height: h, color: c ?? t.ink, letterSpacing: ls);
   final text = TextTheme(
-    displayLarge: s(76, h: 1.0, f: serif, ls: -2.5),
-    displayMedium: s(46, h: 1.05, f: serif, ls: -1),
-    displaySmall: s(36, h: 1.1, f: serif, ls: -.5),
-    headlineLarge: s(31, h: 1.15, f: serif, ls: -.4),
-    headlineMedium: s(24, h: 1.2, f: serif, ls: -.2),
-    headlineSmall: s(20, h: 1.25, f: serif),
-    titleLarge: s(20, w: FontWeight.w600, h: 1.25),
-    titleMedium: s(16, w: FontWeight.w600, h: 1.3),
-    titleSmall: s(14, w: FontWeight.w600, h: 1.3),
-    bodyLarge: s(16, h: 1.45),
-    bodyMedium: s(15, h: 1.45),
-    bodySmall: s(13, h: 1.4, c: t.inkSoft),
-    labelLarge: s(16, w: FontWeight.w600),
-    labelMedium: s(12.5, w: FontWeight.w700, c: t.inkSoft, ls: 1.1),
-    labelSmall: s(12, w: FontWeight.w600, c: t.inkSoft, ls: .3),
+    displayLarge: s(64, w: FontWeight.w700, h: 1.0, ls: -2.4),
+    displayMedium: s(44, w: FontWeight.w700, h: 1.05, ls: -1.4),
+    displaySmall: s(34, w: FontWeight.w700, h: 1.1, ls: -.8),
+    headlineLarge: s(28, w: FontWeight.w600, h: 1.18, ls: -.6),
+    headlineMedium: s(23, w: FontWeight.w600, h: 1.22, ls: -.4),
+    headlineSmall: s(19, w: FontWeight.w600, h: 1.28, ls: -.2),
+    titleLarge: s(19, w: FontWeight.w600, h: 1.28, ls: -.2),
+    titleMedium: s(15.5, w: FontWeight.w600, h: 1.32),
+    titleSmall: s(14, w: FontWeight.w600, h: 1.32),
+    bodyLarge: s(15.5, h: 1.5),
+    bodyMedium: s(14, h: 1.5),
+    bodySmall: s(13, h: 1.45, c: t.inkSoft),
+    labelLarge: s(15, w: FontWeight.w600),
+    labelMedium: s(12.5, w: FontWeight.w600, c: t.inkSoft, ls: .2),
+    labelSmall: s(12, w: FontWeight.w600, c: t.inkSoft, ls: .2),
   );
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill));
+  final pill = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill));
   return ThemeData(
     useMaterial3: true,
     brightness: b,
@@ -182,10 +230,14 @@ ThemeData buildTheme(Brightness b) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 56),
+        backgroundColor: t.action,
+        foregroundColor: t.onAction,
+        disabledBackgroundColor: t.raised,
+        disabledForegroundColor: t.inkSoft,
+        minimumSize: const Size(64, 54),
         padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.md),
-        shape: shape,
-        textStyle: text.labelLarge,
+        shape: pill,
+        textStyle: s(15, w: FontWeight.w600),
         elevation: 0,
       ),
     ),
@@ -193,31 +245,39 @@ ThemeData buildTheme(Brightness b) {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(64, 52),
         padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.md),
-        shape: shape,
+        shape: pill,
         foregroundColor: t.ink,
-        backgroundColor: t.card.withValues(alpha: t.dark ? .5 : .7),
-        side: BorderSide(color: t.line, width: 1.5),
-        textStyle: text.labelLarge,
+        backgroundColor: t.card,
+        side: BorderSide(color: t.line, width: 1.2),
+        textStyle: s(15, w: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
-        foregroundColor: t.period,
-        shape: shape,
-        textStyle: text.labelLarge?.copyWith(fontSize: 15),
+        foregroundColor: t.ink,
+        shape: pill,
+        textStyle: s(14.5, w: FontWeight.w600),
       ),
     ),
-    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(48, 48))),
+    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: t.ink)),
     chipTheme: ChipThemeData(
       backgroundColor: t.card,
-      selectedColor: t.periodSoft,
-      side: BorderSide(color: t.line, width: 1.2),
-      labelStyle: TextStyle(fontFamily: sans, fontSize: 15, color: t.ink),
-      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+      selectedColor: t.action,
+      disabledColor: t.raised,
+      side: WidgetStateBorderSide.resolveWith(
+        (st) => BorderSide(color: st.contains(WidgetState.selected) ? t.action : t.line, width: 1.2),
+      ),
+      labelStyle: TextStyle(
+        fontFamily: sans,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: WidgetStateColor.resolveWith((st) => st.contains(WidgetState.selected) ? t.onAction : t.ink),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.sm),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.pill)),
       showCheckmark: true,
-      checkmarkColor: t.ink,
+      checkmarkColor: t.onAction,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -225,30 +285,20 @@ ThemeData buildTheme(Brightness b) {
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(Radii.md),
-        borderSide: BorderSide(color: t.period, width: 2),
+        borderSide: BorderSide(color: t.ink, width: 1.6),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: t.card.withValues(alpha: .92),
+      backgroundColor: t.card,
       surfaceTintColor: Colors.transparent,
       indicatorColor: t.periodSoft,
       indicatorShape: const StadiumBorder(),
-      height: 72,
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => TextStyle(
-          fontFamily: sans,
-          fontSize: 12.5,
-          fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w600,
-          color: s.contains(WidgetState.selected) ? t.ink : t.inkSoft,
-        ),
-      ),
-      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? t.ink : t.inkSoft)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: t.bg,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
-      dragHandleColor: t.line,
+      dragHandleColor: t.inkSoft.withValues(alpha: .4),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.xl))),
     ),
     dialogTheme: DialogThemeData(
@@ -259,45 +309,59 @@ ThemeData buildTheme(Brightness b) {
       contentTextStyle: text.bodyMedium,
     ),
     switchTheme: SwitchThemeData(
-      // Off switches need a visible thumb and outline on cream paper (3:1
-      // non-text contrast), not the pale hairline colour.
-      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.onPeriod : t.inkSoft),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.period : t.card),
-      trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.transparent : t.inkSoft),
+      thumbColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? t.onAction : t.inkSoft),
+      trackColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? t.action : t.card),
+      trackOutlineColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? Colors.transparent : t.inkSoft),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
-      style: SegmentedButton.styleFrom(
-        selectedBackgroundColor: t.periodSoft,
-        selectedForegroundColor: t.ink,
-        foregroundColor: t.ink,
-        side: BorderSide(color: t.line, width: 1.2),
-        textStyle: text.labelLarge?.copyWith(fontSize: 15),
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? t.action : t.card),
+        foregroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? t.onAction : t.ink),
+        iconColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? t.onAction : t.ink),
+        side: WidgetStatePropertyAll(BorderSide(color: t.line, width: 1.2)),
+        textStyle: WidgetStatePropertyAll(s(14.5, w: FontWeight.w600)),
+        minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
       ),
     ),
     dividerTheme: DividerThemeData(color: t.line, space: 1, thickness: 1),
     listTileTheme: ListTileThemeData(
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg),
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
       minVerticalPadding: Space.md,
-      iconColor: t.inkSoft,
-      titleTextStyle: text.bodyLarge,
+      iconColor: t.ink,
+      titleTextStyle: text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       subtitleTextStyle: text.bodySmall,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: t.ink,
+      backgroundColor: t.action,
       actionTextColor: t.dark ? Palette.period : Palette.periodNight,
-      contentTextStyle: TextStyle(fontFamily: sans, color: t.bg, fontSize: 15),
+      contentTextStyle: TextStyle(fontFamily: sans, color: t.onAction, fontSize: 14.5, fontWeight: FontWeight.w500),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
+      insetPadding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.lg),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: t.period, linearTrackColor: t.raised),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(color: t.action, borderRadius: BorderRadius.circular(Radii.sm)),
+      textStyle: TextStyle(fontFamily: sans, color: t.onAction, fontSize: 13, fontWeight: FontWeight.w500),
+    ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: t.card,
+      surfaceTintColor: Colors.transparent,
+      headerBackgroundColor: t.bg,
+      headerForegroundColor: t.ink,
+      todayBorder: BorderSide(color: t.ink),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
+    ),
   );
 }
 
-/// The atmospheric backdrop behind every screen: a paper (or night) canvas
-/// with large, very soft colour glows and two faint contour lines. Painted
-/// once and cached; it never sits under small text at full strength.
+/// Background moods. [bloom] has a taller, stronger mesh (welcome, lock).
 enum Mood { calm, bloom, night }
 
+/// The canvas behind every screen: near-white (or deep plum-black) with a
+/// soft blush / lilac / peach mesh across the top 35–45 %, fading to the
+/// canvas. Layered radial gradients in one cached CustomPainter: no blur, no
+/// BackdropFilter, so it costs one raster per size.
 class Atmosphere extends StatelessWidget {
   final Widget child;
   final Mood mood;
@@ -308,7 +372,7 @@ class Atmosphere extends StatelessWidget {
     children: [
       Positioned.fill(
         child: RepaintBoundary(
-          child: IgnorePointer(child: CustomPaint(painter: _AtmospherePainter(context.tone, mood))),
+          child: IgnorePointer(child: CustomPaint(painter: MeshPainter(context.tone, mood))),
         ),
       ),
       child,
@@ -316,71 +380,88 @@ class Atmosphere extends StatelessWidget {
   );
 }
 
-class _AtmospherePainter extends CustomPainter {
+class MeshPainter extends CustomPainter {
   final Tone t;
   final Mood mood;
-  _AtmospherePainter(this.t, this.mood);
+  MeshPainter(this.t, this.mood);
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final night = mood == Mood.night;
-    final base = night ? (t.dark ? const Color(0xFF130E13) : const Color(0xFF2B1B28)) : t.bg;
-    canvas.drawRect(rect, Paint()..color = base);
-    final g = t.glows;
-    final strength = switch (mood) { Mood.calm => .75, Mood.bloom => 1.0, Mood.night => 1.0 };
-    void glow(Offset c, double r, Color color, double a) {
+    canvas.drawRect(rect, Paint()..color = t.bg);
+    final w = size.width;
+    // The mesh lives in a band at the top; its height tracks the width so it
+    // keeps the same shape on short and tall phones.
+    final band = (mood == Mood.calm ? .42 : .58) * size.height.clamp(0, w * 2.2);
+    final a = t.dark ? .22 : 1.0;
+    void glow(Offset c, double rx, double ry, Color color, double alpha) {
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.scale(1, ry / rx);
       canvas.drawCircle(
-        c,
-        r,
+        Offset.zero,
+        rx,
         Paint()
-          ..shader = ui.Gradient.radial(c, r, [color.withValues(alpha: a * strength), color.withValues(alpha: 0)]),
+          ..shader = ui.Gradient.radial(
+            Offset.zero,
+            rx,
+            [color.withValues(alpha: alpha * a), color.withValues(alpha: alpha * a * .55), color.withValues(alpha: 0)],
+            const [0, .45, 1],
+          ),
       );
+      canvas.restore();
     }
 
-    final w = size.width, h = size.height;
-    if (night) {
-      glow(Offset(w * .85, h * .08), w * .9, const Color(0xFF6B3A5E), .55);
-      glow(Offset(w * .05, h * .55), w * .8, const Color(0xFF2E4A3C), .40);
-      glow(Offset(w * .6, h * 1.05), w * .9, const Color(0xFF7A3B30), .35);
-    } else {
-      glow(Offset(w * .92, -h * .02), w * .95, g[0], t.dark ? .9 : .85);
-      glow(Offset(-w * .1, h * .32), w * .75, g[1], t.dark ? .8 : .7);
-      glow(Offset(w * .7, h * .62), w * .6, g[2], t.dark ? .5 : .55);
-    }
-    // Two faint contour lines, like an editorial print.
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = (night ? Colors.white : t.ink).withValues(alpha: night ? .06 : (t.dark ? .05 : .045));
-    for (var i = 0; i < 2; i++) {
-      final p = Path()..moveTo(-20, h * (.18 + i * .05));
-      p.cubicTo(w * .3, h * (.08 + i * .05), w * .65, h * (.30 + i * .04), w + 20, h * (.14 + i * .06));
-      canvas.drawPath(p, line);
-    }
+    // Peach on the left, blush in the middle, lilac on the right: the
+    // arrangement in the reference, re-drawn.
+    glow(Offset(w * .05, band * .38), w * .7, band * .75, Palette.peach, .95);
+    glow(Offset(w * .55, band * .05), w * .75, band * .7, Palette.blush, .9);
+    glow(Offset(w * 1.02, band * .45), w * .62, band * .8, Palette.lilac, 1);
+    if (mood != Mood.calm) glow(Offset(w * .8, band * .7), w * .45, band * .45, const Color(0xFFF3B6E8), .55);
+    // Fade the band's lower edge into the canvas so cards never sit on a
+    // hard seam.
+    canvas.drawRect(
+      Rect.fromLTWH(0, band * .55, w, band * .6),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(0, band * .55),
+          Offset(0, band * 1.15),
+          [t.bg.withValues(alpha: 0), t.bg],
+        ),
+    );
+    canvas.drawRect(Rect.fromLTWH(0, band * 1.15, w, size.height), Paint()..color = t.bg);
   }
 
   @override
-  bool shouldRepaint(_AtmospherePainter old) => old.t.brightness != t.brightness || old.mood != mood;
+  bool shouldRepaint(MeshPainter old) => old.t.brightness != t.brightness || old.mood != mood;
 }
 
-/// A raised card: warm paper, hairline edge, soft shadow in light mode.
+/// A raised card: white, 28 dp radius, hairline edge, soft shadow.
 class Panel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
   final Color? color;
   final String? semanticLabel;
-  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(Space.xl), this.onTap, this.color, this.semanticLabel});
+  final double radius;
+  const Panel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(Space.xl),
+    this.onTap,
+    this.color,
+    this.semanticLabel,
+    this.radius = Radii.lg,
+  });
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
-    final r = BorderRadius.circular(Radii.lg);
+    final r = BorderRadius.circular(radius);
     return DecoratedBox(
       decoration: BoxDecoration(borderRadius: r, boxShadow: t.shadow),
       child: Material(
         color: color ?? t.card,
-        shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: t.line.withValues(alpha: .7))),
+        shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: t.line.withValues(alpha: t.dark ? .9 : .6))),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -391,15 +472,15 @@ class Panel extends StatelessWidget {
   }
 }
 
-/// Small uppercase section label (an editorial "eyebrow").
+/// Section label: a quiet, sentence-case heading.
 class SectionLabel extends StatelessWidget {
   final String text;
   final EdgeInsetsGeometry padding;
-  const SectionLabel(this.text, {super.key, this.padding = const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.sm)});
+  const SectionLabel(this.text, {super.key, this.padding = const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.md)});
   @override
   Widget build(BuildContext context) => Padding(
     padding: padding,
-    child: Semantics(header: true, child: Text(text.toUpperCase(), style: context.type.labelMedium)),
+    child: Semantics(header: true, child: Text(text, style: context.type.titleMedium?.copyWith(fontSize: 16.5))),
   );
 }
 
@@ -410,17 +491,16 @@ class EstimateTag extends StatelessWidget {
   const EstimateTag({super.key, this.label = 'Estimate', this.icon});
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: Space.sm + 2, vertical: 3),
+    padding: const EdgeInsets.symmetric(horizontal: Space.sm + 2, vertical: 4),
     decoration: BoxDecoration(
-      color: context.tone.raised.withValues(alpha: .7),
-      border: Border.all(color: context.tone.inkSoft.withValues(alpha: .35)),
+      color: context.tone.raised,
       borderRadius: BorderRadius.circular(Radii.pill),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[Icon(icon, size: 14, color: context.tone.inkSoft), const SizedBox(width: Space.xs)],
-        Flexible(child: Text(label, style: context.type.bodySmall?.copyWith(fontSize: 12.5))),
+        Flexible(child: Text(label, style: context.type.bodySmall?.copyWith(fontSize: 12.5, fontWeight: FontWeight.w500))),
       ],
     ),
   );
@@ -440,13 +520,13 @@ class Hint extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (art != null) Center(child: art) else Icon(icon, color: context.tone.inkSoft),
-        const SizedBox(height: Space.md),
-        Text(title, style: context.type.headlineSmall),
+        const SizedBox(height: Space.lg),
+        Text(title, style: context.type.headlineMedium),
         const SizedBox(height: Space.xs),
         Text(body, style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft)),
         if (action != null) ...[
-          const SizedBox(height: Space.md),
-          FilledButton.tonal(onPressed: onAction, child: Text(action!)),
+          const SizedBox(height: Space.lg),
+          SizedBox(width: double.infinity, child: FilledButton(onPressed: onAction, child: Text(action!))),
         ],
       ],
     ),
@@ -465,6 +545,31 @@ class IconBadge extends StatelessWidget {
     height: size,
     decoration: BoxDecoration(color: background ?? context.tone.raised, shape: BoxShape.circle),
     child: Icon(icon, size: size * .5, color: color ?? context.tone.ink),
+  );
+}
+
+/// A small coloured dot with a label, for legends.
+class LegendDot extends StatelessWidget {
+  final Color color;
+  final String label;
+  final bool hollow;
+  const LegendDot({super.key, required this.color, required this.label, this.hollow = false});
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: hollow ? color.withValues(alpha: .25) : color,
+          border: hollow ? Border.all(color: color, width: 1.6) : null,
+        ),
+      ),
+      const SizedBox(width: 6),
+      Flexible(child: Text(label, style: context.type.bodySmall?.copyWith(color: context.tone.ink, fontWeight: FontWeight.w500))),
+    ],
   );
 }
 

@@ -1,6 +1,6 @@
 // Tactile PIN entry shared by the lock screen, onboarding and Settings:
-// a dot track that grows with the PIN (4–12 digits), round 72 dp keys with a
-// press-squash, ripple and haptics, a spring shake on error, and hardware
+// a dot track that grows with the PIN (4–12 digits), white round 72 dp keys
+// that turn black while pressed, with a squash, ripple and haptics, a spring shake on error, and hardware
 // keyboard support. Key derivation (Argon2id) runs in a background isolate in
 // Vault, so the last digit never freezes a frame; the dots pulse meanwhile.
 
@@ -45,8 +45,8 @@ class _PinDotsState extends State<PinDots> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
-    final ink = widget.onDark ? Palette.nightInk : t.ink;
-    final soft = widget.onDark ? Palette.nightInkSoft : t.inkSoft;
+    final ink = t.ink;
+    final soft = t.inkSoft;
     final color = widget.error ? Theme.of(context).colorScheme.error : ink;
     final count = widget.total ?? math.max(minPin, math.min(maxPin, widget.filled));
     return Semantics(
@@ -100,7 +100,7 @@ class PinKeypad extends StatelessWidget {
       label: d,
       onDark: onDark,
       onTap: enabled ? () => onDigit(d) : null,
-      child: Text(d, style: TextStyle(fontFamily: sans, fontSize: 28, fontWeight: FontWeight.w500, height: 1)),
+      child: Text(d, style: TextStyle(fontFamily: sans, fontSize: 27, fontWeight: FontWeight.w600, height: 1)),
     );
     Widget row(List<Widget> keys) => Padding(
       padding: EdgeInsets.symmetric(vertical: PinKey.compact(context) ? 3 : 6),
@@ -159,41 +159,44 @@ class _PinKeyState extends State<PinKey> {
   Widget build(BuildContext context) {
     final t = context.tone;
     final enabled = widget.onTap != null;
-    final ink = widget.onDark ? Palette.nightInk : t.ink;
-    final fg = enabled ? ink : ink.withValues(alpha: .38);
-    final bg = widget.flat
-        ? Colors.transparent
-        : widget.onDark
-        ? Colors.white.withValues(alpha: down ? .16 : .08)
-        : (t.dark ? Colors.white.withValues(alpha: down ? .14 : .07) : t.card.withValues(alpha: down ? 1 : .8));
+    // White circular keys with a hairline and a soft shadow; a pressed key
+    // turns solid black with a white digit. Flat keys (delete, biometric)
+    // have no fill.
+    final fg = !enabled ? t.ink.withValues(alpha: .38) : (down && !widget.flat ? t.onAction : t.ink);
+    final bg = widget.flat ? Colors.transparent : (down ? t.action : t.card);
     return Semantics(
       button: true,
       enabled: enabled,
       label: widget.label,
       excludeSemantics: true,
       child: AnimatedScale(
-        scale: down ? .92 : 1,
+        scale: down ? .93 : 1,
         duration: Motion.of(context, const Duration(milliseconds: 90)),
-        child: Material(
-          color: bg,
-          shape: CircleBorder(
-            side: widget.flat || widget.onDark || t.dark ? BorderSide.none : BorderSide(color: t.line.withValues(alpha: .8)),
+        child: AnimatedContainer(
+          duration: Motion.of(context, const Duration(milliseconds: 90)),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: widget.flat || down ? const [] : t.softShadow,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onTap == null
-                ? null
-                : () {
-                    HapticFeedback.selectionClick();
-                    widget.onTap!();
-                  },
-            onHighlightChanged: (v) => setState(() => down = v),
-            child: SizedBox.square(
-              dimension: PinKey.sizeOf(context),
-              child: Center(
-                child: IconTheme.merge(
-                  data: IconThemeData(color: fg),
-                  child: DefaultTextStyle.merge(style: TextStyle(color: fg), child: widget.child),
+          child: Material(
+            color: bg,
+            shape: CircleBorder(side: widget.flat ? BorderSide.none : BorderSide(color: down ? t.action : t.line)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      widget.onTap!();
+                    },
+              onHighlightChanged: (v) => setState(() => down = v),
+              child: SizedBox.square(
+                dimension: PinKey.sizeOf(context),
+                child: Center(
+                  child: IconTheme.merge(
+                    data: IconThemeData(color: fg),
+                    child: DefaultTextStyle.merge(style: TextStyle(color: fg), child: widget.child),
+                  ),
                 ),
               ),
             ),

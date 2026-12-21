@@ -143,7 +143,7 @@ void main() {
     await t.pumpAndSettle();
     final c = Counter();
     final target = ago(41), targetEnd = ago(37);
-    await tap(t, c, find.descendant(of: find.byType(NavigationBar), matching: find.text('Calendar')));
+    await tap(t, c, find.byTooltip('Calendar'));
     final now = DateTime.now();
     final months = (now.year - target.year) * 12 + now.month - target.month;
     for (var i = 0; i < months; i++) {

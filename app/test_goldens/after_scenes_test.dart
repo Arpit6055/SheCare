@@ -47,7 +47,7 @@ Widget lock({int? length = 4, String? error, DateTime? until}) => app(LockPage(
       onRecover: () {},
     ));
 
-Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+Finder nav(String label) => find.byTooltip(label);
 Finder dayCell(DateTime d) => find.byWidgetPredicate((w) => w is RecallDay && w.date == d);
 
 Future<void> keys(WidgetTester t, String s) async {
@@ -67,6 +67,7 @@ Future<void> toTop(WidgetTester t) async {
 
 Future<void> tapDay(WidgetTester t, DateTime d) async {
   await t.scrollUntilVisible(dayCell(d), 150, scrollable: find.byType(Scrollable).first);
+  await Scrollable.ensureVisible(t.element(dayCell(d)), alignment: .5);
   await t.pumpAndSettle();
   await t.tap(dayCell(d));
   await t.pumpAndSettle();
@@ -184,7 +185,7 @@ void main() {
         await setViewport(t, v);
         await t.pumpWidget(shell(Fixtures.many()));
         await t.pumpAndSettle();
-        await t.tap(find.byTooltip('Settings'));
+        await t.tap(nav('Settings'));
         await shoot(t, 'settings_1', v);
         Navigator.of(t.element(find.byType(Shell, skipOffstage: false))).push(MaterialPageRoute<String>(builder: (_) => const PinSetupPage()));
         await shoot(t, 'settings_2_pin_setup', v);

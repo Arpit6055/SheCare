@@ -161,11 +161,11 @@ void main() {
               await tester.pumpAndSettle();
               await checkGuidelines(tester);
 
-              await tester.tap(find.text('Calendar'));
+              await tester.tap(find.byTooltip('Calendar'));
               await tester.pumpAndSettle();
               await checkGuidelines(tester);
 
-              await tester.tap(find.text('Insights'));
+              await tester.tap(find.byTooltip('Insights'));
               await tester.pumpAndSettle();
               await checkGuidelines(tester);
             } finally {

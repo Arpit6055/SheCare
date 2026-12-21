@@ -65,6 +65,9 @@ Future<void> loadFonts() async {
   await family('FlutterTest', ['$sdk/roboto-regular.ttf', '$sdk/roboto-medium.ttf', '$sdk/roboto-bold.ttf']);
   await family('Roboto', ['$sdk/roboto-regular.ttf', '$sdk/roboto-medium.ttf', '$sdk/roboto-bold.ttf']);
   await family('MaterialIcons', ['$sdk/materialicons-regular.otf']);
+  await family('PlusJakartaSans', [
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) '$root/assets/fonts/PlusJakartaSans-$w.ttf',
+  ]);
   await family('serif', ['$root/test_goldens/fonts/NotoSerif-Regular.ttf', '$root/test_goldens/fonts/NotoSerif-Bold.ttf']);
 }
 
@@ -174,6 +177,7 @@ void mockChannels() {
 /// and fails on any layout exception (overflow) raised while rendering.
 Future<void> shoot(WidgetTester tester, String name, Viewport v) async {
   await tester.pumpAndSettle(const Duration(milliseconds: 50));
+  await decodeImages(tester);
   final ex = tester.takeException();
   if (ex != null) {
     final log = File('test_goldens/out/$phase/_layout_exceptions.txt')..createSync(recursive: true);
@@ -182,3 +186,26 @@ Future<void> shoot(WidgetTester tester, String name, Viewport v) async {
   if (phase != 'before') expect(ex, isNull, reason: '$name @ $v threw: $ex');
   await expectLater(find.byType(MaterialApp).first, matchesGoldenFile('out/$phase/${name}__$v.png'));
 }
+
+/// Image decoding runs on real async in tests: decode every on-screen image
+/// before a capture so the 3D illustrations appear in the PNGs.
+Future<void> decodeImages(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    for (final el in find.byType(Image).evaluate()) {
+      final w = el.widget as Image;
+      await precacheImage(w.image, el);
+    }
+  });
+  await tester.pumpAndSettle(const Duration(milliseconds: 50));
+}
+
+/// A capture test that draws real, blurred shadows (as a phone does) instead
+/// of the test default of flat ones.
+void shot(String description, Future<void> Function(WidgetTester) body) => testWidgets(description, (t) async {
+  debugDisableShadows = false;
+  try {
+    await body(t);
+  } finally {
+    debugDisableShadows = true;
+  }
+});

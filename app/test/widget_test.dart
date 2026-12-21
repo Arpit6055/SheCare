@@ -2,6 +2,7 @@ import 'package:avela/domain.dart';
 import 'package:avela/main.dart';
 import 'package:avela/ui/lock_page.dart';
 import 'package:avela/ui/scope.dart';
+import 'package:avela/ui/today.dart' show CycleDial;
 import 'package:avela/ui/tokens.dart';
 import 'package:avela/vault.dart';
 import 'package:flutter/material.dart';
@@ -42,7 +43,9 @@ void main() {
       DailyLog(date: k(start.add(const Duration(days: 4))), flow: 'Light', periodEnd: true),
     ]));
     expect(find.text('CYCLE DAY'), findsOneWidget);
-    expect(find.text('13'), findsOneWidget);
+    // The day number lives in the hero; the week strip also shows dates.
+    expect(find.descendant(of: find.byType(CycleDial), matching: find.text('13')), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Next period in about 17 days'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Next period in about 17 days'), findsOneWidget);
     expect(find.textContaining('Typical 29-day cycle'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Period started today'), 200, scrollable: find.byType(Scrollable).first);
@@ -53,6 +56,7 @@ void main() {
     final start = day(DateTime.now()).subtract(const Duration(days: 1));
     await tester.pumpWidget(app([DailyLog(date: k(start), flow: 'Heavy', periodStart: true)]));
     expect(find.text('PERIOD DAY'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Period ended today'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Period ended today'), findsOneWidget);
   });
 
@@ -68,6 +72,7 @@ void main() {
       p(now.subtract(const Duration(days: 1))),
     ]));
     // Periods of 5 and 6 days: the median of two is 5.5, rounded to 6.
+    await tester.scrollUntilVisible(find.textContaining('Periods usually last 6 days for you'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Periods usually last 6 days for you'), findsOneWidget);
   });
 
@@ -82,10 +87,10 @@ void main() {
       DailyLog(date: k(start.add(const Duration(days: 29))), flow: 'Medium', periodStart: true, tags: ['Cramps']),
     ], scale: 2, b: Brightness.dark));
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Calendar'));
+    await tester.tap(find.byTooltip('Calendar'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Insights'));
+    await tester.tap(find.byTooltip('Insights'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

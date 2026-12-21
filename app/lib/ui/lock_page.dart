@@ -1,4 +1,5 @@
-// Lock screen: a calm, private night scene with a tactile number pad. When
+// Lock screen: the gradient canvas, a 3D lock on a soft disc and a tactile
+// number pad of white round keys. When
 // the PIN's length is known the app opens as soon as the last digit is typed.
 // After repeated wrong PINs a live countdown replaces guesswork.
 
@@ -115,23 +116,23 @@ class _LockPageState extends State<LockPage> {
   Widget build(BuildContext context) {
     final known = widget.pinLength;
     final wait = waitSeconds;
-    final err = Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFFB4A8) : const Color(0xFFFFC2B6);
+    final err = Theme.of(context).colorScheme.error;
     final status = wait > 0
         ? 'Too many tries. Try again in ${mmss(wait)}'
         : widget.busy
         ? 'Opening…'
         : widget.error ?? (known == null ? 'Enter your PIN' : 'Enter your $known-digit PIN');
     final isError = wait > 0 || (widget.error != null && !widget.busy);
+    final t = context.tone;
     return Theme(
-      data: buildTheme(Brightness.dark),
+      data: Theme.of(context),
       child: Scaffold(
-        backgroundColor: const Color(0xFF130E13),
         body: Focus(
           focusNode: focus,
           autofocus: true,
           onKeyEvent: (_, e) => pinKeys(e, onDigit: add, onBackspace: backspace, onEnter: submit),
           child: Atmosphere(
-            mood: Mood.night,
+            mood: Mood.bloom,
             child: SafeArea(
               child: LayoutBuilder(
                 builder: (context, box) => SingleChildScrollView(
@@ -148,15 +149,15 @@ class _LockPageState extends State<LockPage> {
                               Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  Illustration(Art.privacy, size: box.maxHeight < 700 ? 88 : 120),
+                                  EmojiDisc(Emoji.locked, size: box.maxHeight < 700 ? 88 : 120),
                                   if (wait > 0)
                                     SizedBox.square(
                                       dimension: box.maxHeight < 700 ? 88 : 120,
                                       child: CircularProgressIndicator(
                                         value: (wait / lockTotal).clamp(0.0, 1.0),
                                         strokeWidth: 3,
-                                        color: Palette.periodNight,
-                                        backgroundColor: Colors.white.withValues(alpha: .08),
+                                        color: t.period,
+                                        backgroundColor: t.line,
                                       ),
                                     ),
                                 ],
@@ -166,20 +167,20 @@ class _LockPageState extends State<LockPage> {
                                 header: true,
                                 child: Text(
                                   'Welcome back',
-                                  style: context.type.headlineLarge?.copyWith(color: Palette.nightInk),
+                                  style: context.type.headlineLarge,
                                   textAlign: TextAlign.center,
                                 ),
                               ),
                               const SizedBox(height: Space.xs),
                               Text(
                                 'SheCare is locked',
-                                style: context.type.bodyMedium?.copyWith(color: Palette.nightInkSoft),
+                                style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
                                 textAlign: TextAlign.center,
                               ),
                               const SizedBox(height: Space.xl),
                               Shake(
                                 trigger: shakes,
-                                child: PinDots(filled: digits.length, total: known, busy: widget.busy, error: isError && digits.isEmpty, onDark: true),
+                                child: PinDots(filled: digits.length, total: known, busy: widget.busy, error: isError && digits.isEmpty),
                               ),
                               const SizedBox(height: Space.md),
                               Semantics(
@@ -187,12 +188,11 @@ class _LockPageState extends State<LockPage> {
                                 child: Text(
                                   status,
                                   textAlign: TextAlign.center,
-                                  style: context.type.bodyMedium?.copyWith(color: isError ? err : Palette.nightInkSoft),
+                                  style: context.type.bodyMedium?.copyWith(color: isError ? err : t.inkSoft),
                                 ),
                               ),
                               const SizedBox(height: Space.lg),
                               PinKeypad(
-                                onDark: true,
                                 enabled: !widget.busy && wait == 0,
                                 onDigit: add,
                                 onBackspace: backspace,
@@ -200,7 +200,6 @@ class _LockPageState extends State<LockPage> {
                                 corner: known == null
                                     ? PinKey(
                                         label: 'Enter',
-                                        onDark: true,
                                         onTap: digits.length >= minPin && wait == 0 ? submit : null,
                                         child: const Icon(Icons.keyboard_return),
                                       )
@@ -208,7 +207,6 @@ class _LockPageState extends State<LockPage> {
                                     ? PinKey(
                                         label: 'Use fingerprint or face',
                                         flat: true,
-                                        onDark: true,
                                         onTap: widget.busy ? null : () => widget.onUnlock('', biometric: true),
                                         child: const Icon(Icons.fingerprint, size: 32),
                                       )
@@ -216,14 +214,14 @@ class _LockPageState extends State<LockPage> {
                               ),
                               if (known == null && widget.biometric)
                                 TextButton.icon(
-                                  style: TextButton.styleFrom(foregroundColor: Palette.nightInk),
+                                  style: TextButton.styleFrom(foregroundColor: t.ink),
                                   onPressed: widget.busy ? null : () => widget.onUnlock('', biometric: true),
                                   icon: const Icon(Icons.fingerprint),
                                   label: const Text('Use fingerprint or face'),
                                 ),
                               const SizedBox(height: Space.sm),
                               TextButton(
-                                style: TextButton.styleFrom(foregroundColor: Palette.nightInkSoft),
+                                style: TextButton.styleFrom(foregroundColor: t.inkSoft),
                                 onPressed: widget.onRecover,
                                 child: const Text('Forgot PIN? Restore from a backup', textAlign: TextAlign.center),
                               ),
