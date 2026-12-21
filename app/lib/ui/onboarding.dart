@@ -246,7 +246,11 @@ class _OnboardingState extends State<Onboarding> {
             ],
           ),
         ),
-        Padding(
+        // The pinned actions grow to 1.5x at most, so at very large text the
+        // scrolling story above keeps most of a small screen.
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.5,
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -255,6 +259,7 @@ class _OnboardingState extends State<Onboarding> {
               TextButton(onPressed: widget.onRecover, child: const Text('Restore from an encrypted backup')),
             ],
           ),
+        ),
         ),
       ],
     );
@@ -512,17 +517,19 @@ class _WelcomeHero extends StatelessWidget {
                 child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('she', textScaler: TextScaler.noScaling, style: style)),
               ),
               Positioned(
-                right: 0,
-                bottom: box.maxHeight * .02,
-                width: box.maxWidth * .86,
-                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text('care.', textScaler: TextScaler.noScaling, style: style)),
-              ),
-              Positioned(
                 left: box.maxWidth * .24,
                 top: box.maxHeight * .1,
                 width: box.maxWidth * .6,
                 height: box.maxWidth * .6,
                 child: const _FloatingHeart(),
+              ),
+              // "care." passes in front of the heart and "she" behind it, so
+              // the art sits inside the type rather than on top of it.
+              Positioned(
+                right: 0,
+                bottom: box.maxHeight * .02,
+                width: box.maxWidth * .86,
+                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text('care.', textScaler: TextScaler.noScaling, style: style)),
               ),
             ],
           ),
@@ -539,9 +546,23 @@ class _FloatingHeart extends StatelessWidget {
     builder: (context, box) => Stack(
       clipBehavior: Clip.none,
       children: [
+        // A soft contact shadow grounds the 3D heart.
+        Positioned(
+          left: box.maxWidth * .2,
+          right: box.maxWidth * .2,
+          bottom: -box.maxWidth * .02,
+          height: box.maxWidth * .12,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.rectangle,
+              borderRadius: BorderRadius.all(Radius.elliptical(box.maxWidth * .3, box.maxWidth * .06)),
+              gradient: RadialGradient(colors: [const Color(0xFF8A2A55).withValues(alpha: .22), const Color(0xFF8A2A55).withValues(alpha: 0)]),
+            ),
+          ),
+        ),
+        // One hero object, as in the reference; the 768 px master keeps it
+        // sharp at this size on 3x screens.
         Positioned.fill(child: EmojiArt(Emoji.sparklingHeart, size: box.maxWidth)),
-        Positioned(right: -box.maxWidth * .08, top: box.maxWidth * .02, child: EmojiArt(Emoji.cherryBlossom, size: box.maxWidth * .3)),
-        Positioned(left: -box.maxWidth * .06, bottom: box.maxWidth * .04, child: EmojiArt(Emoji.sparkles, size: box.maxWidth * .26)),
       ],
     ),
   );

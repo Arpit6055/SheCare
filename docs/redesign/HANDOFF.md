@@ -1,5 +1,45 @@
 # Hand-off: "2026 glass" redesign (branch `redesign/2026-glass`)
 
+## Polish pass, 2026-12-21 (cloud), branch `claude/project-thread-yejf5l`
+
+Starts at `f0a9548`. Gates after the last edit, on Flutter 3.47.9 / Dart 3.13.7 (Linux):
+`flutter analyze` no issues; `flutter test` 177/177; golden matrix 48/48 with no
+layout exceptions (240 PNGs, refreshed in `docs/redesign/glass/`); new
+`test_goldens/dpr3_scenes_test.dart` renders welcome, Today and lock at 412x915 dp, 3x
+density (output only in the git-ignored `test_goldens/out/glass/`).
+
+What changed, against the reference video stills and the independent verification report:
+
+- **Hero ring:** band is 10.5% of the diameter (was 8.5%) and cut into round-capped
+  segments with gaps: recorded period solid magenta, fertile estimate and period
+  estimate lighter with a dashed outer edge, rest beige. Knob is white with a ring in
+  the colour under it. Centre disc is 60% of the ring (was 52%) with the art at 74%
+  of the disc; the timeline now swoops through the ring's open bottom.
+- **Dark ring:** track lifted from `#3A3036` to `#4D4049`, estimate alpha .62/.70, dashes 2 dp.
+- **Sharp 3D art:** `assets/emoji/hd/` holds 768 px masters for the 12 illustrations
+  drawn large (+200 KB). `EmojiArt` picks them when the drawn size needs more than
+  252 px (THIRD_PARTY_NOTICES.md says how they were made). The welcome heart is now
+  one object with a contact shadow, "care." passes in front of it.
+- **Nav:** opaque track (content no longer shows through), a canvas-colour fade behind
+  it, and a slimmer variant (46 dp buttons, 50 dp targets) under 700 dp tall.
+- **Week start:** Today, Calendar and Recall all use the locale's first day (`weekLead`,
+  `weekHeaders` in tokens.dart).
+- **2x text:** calendar title grows to 1.4x at most (breaks between month and year,
+  not mid-word); calendar, recall and keypad digits cap at 1.3x inside their fixed
+  circles; the lock art gives way on short screens with large text so the keypad fits;
+  welcome's pinned buttons cap at 1.5x.
+- **Today pill:** a recorded period day that is today stays magenta with a black ring.
+- **Settings:** sections are white cards, like the rest of the app.
+- **Logo contrast:** "s." gradient is now `#F45D7E -> #E0407E -> #8F52E0` (white glyph
+  3.2:1 at the lightest corner, was 1.5-2.1:1), highlight .45 -> .2. Same in the adaptive
+  icon background and splash badge. `docs/redesign/logo/*.png` still show the old colours.
+- **Golden harness:** finds the Flutter SDK through `FLUTTER_ROOT` and uses the real
+  file-name casing, so it runs on Linux as well as the Windows PC.
+
+Still for the PC: run the branch on the emulator (`shecare_api34`), check the launcher
+icon and splash on Android 12+ and 10-11, then the release APK and its size delta.
+
+
 Written 2026-12-21 on the owner's Windows PC, when work moved to cloud
 sessions. The branch starts at `9cc89ba` (end of `redesign/warm-editorial`).
 

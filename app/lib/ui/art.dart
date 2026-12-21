@@ -46,6 +46,16 @@ enum Emoji {
   final String file;
   const Emoji(this.file);
   String get asset => 'assets/emoji/$file.webp';
+
+  /// 768 px masters for the illustrations that are drawn large (welcome,
+  /// ring centre, empty states, lock). They are 4x Real-ESRGAN upscales of
+  /// the 256 px Fluent sources with the alpha edge rebuilt separately, so
+  /// they stay crisp at 3x density instead of being stretched 2-3x.
+  static const _hd = {
+    pinkHeart, sparklingHeart, sparkles, dropOfBlood, cherryBlossom, seedling, moon,
+    teacup, hotBeverage, lotus, calendar, locked,
+  };
+  String? get hdAsset => _hd.contains(this) ? 'assets/emoji/hd/$file.webp' : null;
 }
 
 /// Decodes the illustrations shown on the first screens before they are
@@ -58,10 +68,20 @@ Future<void> precacheIllustrations(BuildContext context, {Iterable<Emoji> which 
 }
 
 ImageProvider _provider(Emoji e, double size, double dpr) {
-  // Sources top out at 252 px; never ask the decoder for more.
-  final px = math.min(252, (size * dpr).round());
+  final want = (size * dpr).round();
+  final hd = e.hdAsset;
+  // The density variants top out at 252 px; past that use the 768 px master
+  // where there is one, and never ask the decoder for more than exists.
+  if (want > 252 && hd != null) {
+    final px = math.min(768, want);
+    return ResizeImage(AssetImage(hd), width: px, height: px, allowUpscaling: false);
+  }
+  final px = math.min(252, want);
   return ResizeImage(AssetImage(e.asset), width: px, height: px, allowUpscaling: false);
 }
+
+/// The largest size, in dp, at which [e] stays sharp on a 3x screen.
+double maxSharpSize(Emoji e) => e.hdAsset != null ? 256 : 84;
 
 /// One 3D illustration at [size] dp. Decorative.
 class EmojiArt extends StatelessWidget {
@@ -79,7 +99,7 @@ class EmojiArt extends StatelessWidget {
           width: size,
           height: size,
           fit: BoxFit.contain,
-          filterQuality: FilterQuality.medium,
+          filterQuality: FilterQuality.high,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
@@ -94,7 +114,10 @@ class EmojiDisc extends StatelessWidget {
   final Emoji emoji;
   final double size;
   final List<Color>? colors;
-  const EmojiDisc(this.emoji, {super.key, this.size = 120, this.colors});
+
+  /// The illustration's size as a share of the disc.
+  final double art;
+  const EmojiDisc(this.emoji, {super.key, this.size = 120, this.colors, this.art = .62});
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
@@ -107,7 +130,7 @@ class EmojiDisc extends StatelessWidget {
             shape: BoxShape.circle,
             gradient: RadialGradient(center: const Alignment(-.3, -.4), radius: .95, colors: c),
           ),
-          child: Center(child: EmojiArt(emoji, size: size * .62)),
+          child: Center(child: EmojiArt(emoji, size: size * art)),
         ),
       ),
     );
@@ -135,8 +158,10 @@ class Illustration extends StatelessWidget {
 
 // ── Brand ────────────────────────────────────────────────────────────────
 
-/// The "s." mark gradient (top-left peach → pink → lilac).
-const markGradient = [Color(0xFFFFC9B5), Color(0xFFF47FA8), Color(0xFFB57BEA)];
+/// The "s." mark gradient (top-left rose → magenta → violet). Deep enough
+/// that the white glyph is at least 3:1 against every stop it touches
+/// (WCAG 1.4.11): 3.2:1 at the lightest corner, 3.9:1 at the centre.
+const markGradient = [Color(0xFFF45D7E), Color(0xFFE0407E), Color(0xFF8F52E0)];
 
 /// The wordmark's dot gradient.
 const dotGradient = [Color(0xFFFF9A7A), Color(0xFFE8457F), Color(0xFF9B5DE5)];
@@ -202,7 +227,7 @@ class _MarkPainter extends CustomPainter {
       r,
       Paint()
         ..shader = ui.Gradient.radial(const Offset(18 + 72 * .3, 18 + 72 * .25), 40, [
-          Colors.white.withValues(alpha: .45),
+          Colors.white.withValues(alpha: .2),
           Colors.white.withValues(alpha: 0),
         ]),
     );

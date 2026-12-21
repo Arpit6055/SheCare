@@ -222,7 +222,11 @@ class _DayPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
-    final (Color fill, Color fg) = today
+    // Today is black, unless it is a recorded period day: then it keeps the
+    // period colour and gets a black ring, so the run of period days is
+    // unbroken.
+    final todayPeriod = today && kind == _DayKind.period;
+    final (Color fill, Color fg) = today && !todayPeriod
         ? (t.action, t.onAction)
         : switch (kind) {
             _DayKind.period => (t.period, t.onPeriod),
@@ -237,7 +241,12 @@ class _DayPill extends StatelessWidget {
         children: [
           Positioned.fill(
             child: CustomPaint(
-              painter: _PillPainter(fill, kind == _DayKind.predicted && !today ? t.predicted : null, t.dark ? null : t.line),
+              painter: _PillPainter(
+                fill,
+                kind == _DayKind.predicted && !today ? t.predicted : null,
+                t.dark ? null : t.line,
+                ring: todayPeriod ? t.action : null,
+              ),
               child: Center(
                 child: Text(
                   '${date.day}',
@@ -266,13 +275,23 @@ class _DayPill extends StatelessWidget {
 /// A day circle; [hatch] draws the diagonal stripes used for estimates.
 class _PillPainter extends CustomPainter {
   final Color fill;
-  final Color? hatch, edge;
-  _PillPainter(this.fill, this.hatch, this.edge);
+  final Color? hatch, edge, ring;
+  _PillPainter(this.fill, this.hatch, this.edge, {this.ring});
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
     final r = size.width / 2;
     canvas.drawCircle(c, r, Paint()..color = fill);
+    if (ring != null) {
+      canvas.drawCircle(
+        c,
+        r - 1.25,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..color = ring!,
+      );
+    }
     if (hatch != null) {
       canvas.save();
       canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r)));
@@ -303,7 +322,7 @@ class _PillPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PillPainter o) => o.fill != fill || o.hatch != hatch || o.edge != edge;
+  bool shouldRepaint(_PillPainter o) => o.fill != fill || o.hatch != hatch || o.edge != edge || o.ring != ring;
 }
 
 /// The hero card: cycle day, legend, a 270° segmented ring with a 3D
@@ -350,7 +369,7 @@ class CycleDial extends StatelessWidget {
           maxScaleFactor: 1.3,
           child: LayoutBuilder(
             builder: (context, box) {
-              final ring = math.min(box.maxWidth - Space.xl, 244.0);
+              final ring = math.min(box.maxWidth - Space.lg, 260.0);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -398,7 +417,11 @@ class CycleDial extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.md),
-                  Center(
+                  // The ring's open bottom quarter is where the timeline swoops
+                  // through: lay the ring out a little shorter than it paints.
+                  Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: .86,
                     child: SizedBox.square(
                       dimension: ring,
                       child: _RingSweep(
@@ -420,7 +443,7 @@ class CycleDial extends StatelessWidget {
                             ),
                             Transform.scale(
                               scale: .86 + .14 * p,
-                              child: EmojiDisc(emojiFor(s, fertileNow), size: ring * .52),
+                              child: EmojiDisc(emojiFor(s, fertileNow), size: ring * .6, art: .74),
                             ),
                           ],
                         ),
@@ -459,6 +482,8 @@ class _RingSweep extends StatelessWidget {
   }
 }
 
+enum _Seg { period, estimate, fertile, rest }
+
 class _RingPainter extends CustomPainter {
   final Tone tone;
   final int total, cycleDay, lastBleed;
@@ -477,76 +502,120 @@ class _RingPainter extends CustomPainter {
   static const start = math.pi * .75; // 7:30, the gap sits at the bottom
   static const sweep = math.pi * 1.5; // 270°
 
+  /// Band width as a share of the ring's diameter (thick, as in the
+  /// reference: about a tenth).
+  static const band = .105;
+
   @override
   void paint(Canvas canvas, Size size) {
     final t = tone;
     final c = size.center(Offset.zero);
-    final w = size.width * .085;
-    final r = size.width / 2 - w / 2 - 6;
+    final w = size.width * band;
+    final r = size.width / 2 - w / 2 - 4;
     final rect = Rect.fromCircle(center: c, radius: r);
     final per = sweep / total;
     final visible = sweep * progress;
     double ang(num dayIndex) => start + (dayIndex - 1) * per;
-    Paint band(Color col, [double width = 1]) => Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = w * width
-      ..color = col;
-    void arc(num from, num to, Paint p, {double inset = .35}) {
-      if (to < from) return;
-      final a0 = ang(from) + per * inset * .5;
-      var len = (to - from + 1) * per - per * inset;
-      if (a0 - start > visible) return;
-      len = math.min(len, visible - (a0 - start));
-      if (len <= 0) return;
-      canvas.drawArc(rect, a0, len, false, p);
+
+    // The ring is cut into segments (recorded bleeding, estimated fertile
+    // window, estimated next period, and the rest of the cycle between them),
+    // each with round caps and a clear gap, so the phases read at a glance.
+    final kinds = List<_Seg>.filled(total + 1, _Seg.rest);
+    if (fertile != null) {
+      for (var d = math.max(1, fertile!.$1); d <= math.min(total, fertile!.$2); d++) {
+        kinds[d] = _Seg.fertile;
+      }
+    }
+    if (window != null) {
+      for (var d = math.max(1, window!.$1); d <= math.min(total, window!.$2); d++) {
+        kinds[d] = _Seg.estimate;
+      }
+    }
+    for (var d = 1; d <= math.min(lastBleed, total); d++) {
+      kinds[d] = _Seg.period;
+    }
+    final runs = <(_Seg, int, int)>[];
+    for (var d = 1; d <= total; d++) {
+      if (runs.isNotEmpty && runs.last.$1 == kinds[d] && runs.last.$3 == d - 1) {
+        runs[runs.length - 1] = (kinds[d], runs.last.$2, d);
+      } else {
+        runs.add((kinds[d], d, d));
+      }
     }
 
-    // Track: the rest of the cycle in warm beige.
-    canvas.drawArc(rect, start, visible, false, band(t.rest));
+    // Round caps reach w/2 past each end; leave a visible gap beyond that.
+    final cap = (w / 2) / r;
+    final gap = (w * .28) / r;
+    Color colour(_Seg k) => switch (k) {
+      _Seg.period => t.periodVivid,
+      _Seg.estimate => t.periodVivid.withValues(alpha: t.dark ? .62 : .42),
+      _Seg.fertile => t.fertileVivid.withValues(alpha: t.dark ? .7 : .55),
+      _Seg.rest => t.rest,
+    };
+    for (final (k, from, to) in runs) {
+      var a0 = ang(from) + cap + gap / 2;
+      var a1 = ang(to + 1) - cap - gap / 2;
+      if (from == 1) a0 = ang(1) + cap;
+      if (to == total) a1 = ang(total + 1) - cap;
+      if (a1 < a0) {
+        // Too short for its caps: a single round dot at its middle.
+        final mid = (ang(from) + ang(to + 1)) / 2;
+        a0 = a1 = mid;
+      }
+      if (a0 - start > visible) continue;
+      final end = math.min(a1, start + visible);
+      final p = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = w
+        ..color = colour(k);
+      if (end - a0 < 1e-3) {
+        canvas.drawCircle(c + Offset(math.cos(a0), math.sin(a0)) * r, w / 2, p..style = PaintingStyle.fill);
+      } else {
+        canvas.drawArc(rect, a0, end - a0, false, p);
+      }
+      // Estimates are never solid: a dashed edge rides just outside them.
+      if (k == _Seg.estimate || k == _Seg.fertile) {
+        _dash(canvas, c, r + w * .5 + 4, a0 - cap * .6, end + cap * .6, k == _Seg.fertile ? t.fertileVivid : t.periodVivid, visible);
+      }
+    }
+
     // Dotted inner guide: one dot per day.
-    final dotR = r - w * 1.05;
+    final dotR = r - w * .5 - 9;
     for (var d = 1; d <= total; d++) {
       final a = ang(d) + per / 2;
       if (a - start > visible) break;
-      final inWindow = window != null && d >= window!.$1 && d <= window!.$2;
-      final inFertile = fertile != null && d >= fertile!.$1 && d <= fertile!.$2;
-      final col = d <= lastBleed
-          ? t.periodVivid
-          : inWindow
-          ? t.predicted
-          : inFertile
-          ? t.fertileVivid
-          : t.inkSoft.withValues(alpha: .35);
-      canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * dotR, 1.6, Paint()..color = col.withValues(alpha: col.a * .8));
+      final col = switch (kinds[d]) {
+        _Seg.period => t.periodVivid,
+        _Seg.estimate => t.predicted,
+        _Seg.fertile => t.fertileVivid,
+        _Seg.rest => t.inkSoft.withValues(alpha: t.dark ? .55 : .4),
+      };
+      canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * dotR, 1.5, Paint()..color = col);
     }
-    // Estimated fertile window: lighter purple with a dashed outer edge.
-    if (fertile != null) {
-      final (a, b) = fertile!;
-      arc(a.clamp(1, total), b.clamp(1, total), band(t.fertileVivid.withValues(alpha: t.dark ? .55 : .5)));
-      _dash(canvas, c, r + w * .72, ang(a.clamp(1, total)), ang(b.clamp(1, total) + 1), t.fertileVivid, visible);
-    }
-    // Estimated next-period window: soft magenta, dashed.
-    if (window != null) {
-      final (a, b) = window!;
-      arc(a, b, band(t.periodVivid.withValues(alpha: t.dark ? .4 : .32)));
-      _dash(canvas, c, r + w * .72, ang(a), ang(b + 1), t.periodVivid, visible);
-    }
-    // Recorded bleeding: solid magenta with a light highlight.
-    arc(1, math.min(lastBleed, total), band(t.periodVivid));
-    // Today: a knob riding on the ring.
+
+    // Today: a white knob with a ring in the colour of the segment under it.
     final ta = ang(cycleDay) + per / 2;
     if (ta - start <= visible + per) {
       final k = c + Offset(math.cos(ta), math.sin(ta)) * r;
-      canvas.drawCircle(k, w * .95, Paint()..color = Colors.black.withValues(alpha: t.dark ? .3 : .08));
-      canvas.drawCircle(k, w * .78, Paint()..color = t.card);
+      final under = kinds[cycleDay.clamp(1, total)];
+      final edge = switch (under) {
+        _Seg.period || _Seg.estimate => t.periodVivid,
+        _Seg.fertile => t.fertileVivid,
+        _Seg.rest => t.ink,
+      };
+      final kr = w * .62;
+      canvas.drawCircle(k + const Offset(0, 2), kr + 2, Paint()
+        ..color = Colors.black.withValues(alpha: t.dark ? .45 : .14)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+      canvas.drawCircle(k, kr, Paint()..color = t.dark ? Palette.nightInk : Colors.white);
       canvas.drawCircle(
         k,
-        w * .78,
+        kr - 2,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = t.ink,
+          ..strokeWidth = 3.5
+          ..color = edge,
       );
     }
   }
@@ -554,10 +623,10 @@ class _RingPainter extends CustomPainter {
   void _dash(Canvas canvas, Offset c, double radius, double a0, double a1, Color col, double visible) {
     final p = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
+      ..strokeWidth = 2
       ..strokeCap = StrokeCap.round
-      ..color = col.withValues(alpha: .8);
-    const step = .09, len = .045;
+      ..color = col.withValues(alpha: tone.dark ? .95 : .85);
+    final step = 7 / radius, len = 3 / radius;
     for (var a = a0; a < a1 - len; a += step) {
       if (a - start > visible) break;
       canvas.drawArc(Rect.fromCircle(center: c, radius: radius), a, len, false, p);
@@ -595,7 +664,7 @@ class _Swoop extends StatelessWidget {
         final metric = curve(size).computeMetrics().first;
         final f = ((cycleDay - .5) / total).clamp(.04, .96);
         final pos = metric.getTangentForOffset(metric.length * f)!.position;
-        const knob = 30.0;
+        const knob = 36.0;
         return SizedBox(
           height: size.height + 8,
           child: Stack(
@@ -614,9 +683,9 @@ class _Swoop extends StatelessWidget {
                     color: t.period,
                     shape: BoxShape.circle,
                     border: Border.all(color: t.card, width: 3),
-                    boxShadow: t.softShadow,
+                    boxShadow: [BoxShadow(color: t.period.withValues(alpha: t.dark ? .5 : .35), blurRadius: 12, offset: const Offset(0, 4))],
                   ),
-                  child: Icon(Icons.trip_origin, size: 14, color: t.onPeriod),
+                  child: Icon(Icons.trip_origin, size: 16, color: t.onPeriod),
                 ),
               ),
               Positioned(
@@ -652,7 +721,7 @@ class _SwoopPainter extends CustomPainter {
     final f = ((cycleDay - .5) / total).clamp(.04, .96);
     Paint line(Color c) => Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 4
       ..strokeCap = StrokeCap.round
       ..color = c;
     canvas.drawPath(m.extractPath(m.length * f, m.length), line(t.rest));

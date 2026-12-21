@@ -106,7 +106,11 @@ class PinKeypad extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: PinKey.compact(context) ? 3 : 6),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [for (final k in keys) Expanded(child: Center(child: k))]),
     );
-    return ConstrainedBox(
+    // Digits sit in fixed circles: let them grow to 1.3x, not past it. Each
+    // key's semantics label still reads the digit for screen readers.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 320),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -132,6 +136,7 @@ class PinKeypad extends StatelessWidget {
           ]),
         ],
       ),
+    ),
     );
   }
 }

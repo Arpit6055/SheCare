@@ -321,6 +321,26 @@ class _ShellState extends State<Shell> {
                 ),
               ),
             ),
+            // A fade from the canvas colour under the nav, so scrolled content
+            // sinks away behind it instead of colliding with the buttons.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: navClearance + MediaQuery.paddingOf(context).bottom,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [context.tone.bg.withValues(alpha: 0), context.tone.bg.withValues(alpha: .92), context.tone.bg],
+                      stops: const [0, .55, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             Positioned(
               left: 0,
               right: 0,
@@ -328,7 +348,7 @@ class _ShellState extends State<Shell> {
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: Space.lg),
+                  padding: EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height < 700 ? Space.sm : Space.lg),
                   child: FloatingNav(index: tab, onSelect: go),
                 ),
               ),
@@ -358,10 +378,12 @@ class FloatingNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
+    final compact = MediaQuery.sizeOf(context).height < 700;
     return Center(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: t.dark ? Palette.nightCard.withValues(alpha: .92) : Colors.white.withValues(alpha: .72),
+          // Opaque: content must never show through between the buttons.
+          color: t.dark ? Palette.nightCard : Palette.paper,
           borderRadius: BorderRadius.circular(Radii.pill),
           border: Border.all(color: t.line.withValues(alpha: .8)),
           boxShadow: t.shadow,
@@ -373,6 +395,7 @@ class FloatingNav extends StatelessWidget {
             children: [
               for (var i = 0; i < items.length; i++)
                 _NavButton(
+                  compact: compact,
                   icon: i == index ? items[i].$1 : items[i].$2,
                   label: items[i].$3,
                   selected: i == index,
@@ -389,9 +412,9 @@ class FloatingNav extends StatelessWidget {
 class _NavButton extends StatelessWidget {
   final IconData icon;
   final String label;
-  final bool selected;
+  final bool selected, compact;
   final VoidCallback onTap;
-  const _NavButton({required this.icon, required this.label, required this.selected, required this.onTap});
+  const _NavButton({required this.icon, required this.label, required this.selected, required this.onTap, this.compact = false});
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
@@ -407,7 +430,8 @@ class _NavButton extends StatelessWidget {
           onTap: onTap,
           radius: 30,
           child: SizedBox.square(
-            dimension: 58,
+            // Short phones get a slimmer nav; the target never drops below 50 dp.
+            dimension: compact ? 50 : 58,
             child: Center(
               child: AnimatedScale(
                 scale: selected ? 1 : .94,
@@ -416,15 +440,15 @@ class _NavButton extends StatelessWidget {
                 child: AnimatedContainer(
                 duration: Motion.of(context, Motion.medium),
                 curve: Motion.enter,
-                width: 52,
-                height: 52,
+                width: compact ? 46 : 52,
+                height: compact ? 46 : 52,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: selected ? t.action : t.card,
                   border: Border.all(color: selected ? t.action : t.line),
                   boxShadow: selected ? t.softShadow : const [],
                 ),
-                child: Icon(icon, size: 23, color: selected ? t.onAction : t.ink),
+                child: Icon(icon, size: compact ? 21 : 23, color: selected ? t.onAction : t.ink),
                 ),
               ),
             ),
@@ -546,6 +570,14 @@ class _SettingsPageState extends State<SettingsPage> {
       value: value,
       onChanged: onChanged,
     );
+    // Each section is one white card of rows, like the rest of the app.
+    Widget group(List<Widget> rows) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+      child: Panel(
+        padding: const EdgeInsets.symmetric(vertical: Space.sm),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+      ),
+    );
     final list = ListView(
         padding: EdgeInsets.only(bottom: widget.embedded ? navClearance : Space.xxl),
         children: [
@@ -555,6 +587,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Semantics(header: true, child: Text('Settings', style: context.type.headlineLarge)),
             ),
           const SectionLabel('Privacy & lock'),
+          group([
           toggle(
             'App lock',
             hasPin == true ? 'PIN required to open. Locks when you leave the app.' : 'Optional, off. Records are still encrypted on this phone.',
@@ -628,7 +661,9 @@ class _SettingsPageState extends State<SettingsPage> {
               await scope.setSetting('disguise', v);
             },
           ),
+          ]),
           const SectionLabel('Reminders'),
+          group([
           toggle('Before your period', 'Two days before the estimated window', r.period, (v) => setReminders(r.copyWith(period: v))),
           if (scope.showFertility)
             toggle('Fertile window', 'When the estimated window begins', r.fertile, (v) => setReminders(r.copyWith(fertile: v))),
@@ -651,7 +686,9 @@ class _SettingsPageState extends State<SettingsPage> {
             r.detailed,
             (v) => setReminders(r.copyWith(detailed: v)),
           ),
+          ]),
           const SectionLabel('Estimates'),
+          group([
           toggle('Show estimated fertile days', 'Calendar estimate, not contraception', scope.showFertility, (v) => scope.setSetting('fertility', v)),
           link(
             Icons.cake_outlined,
@@ -667,7 +704,9 @@ class _SettingsPageState extends State<SettingsPage> {
             await scope.refresh();
           }),
           link(Icons.help_outline, 'How estimates work', null, () => openSheet<void>(context, const EstimateExplainer())),
+          ]),
           const SectionLabel('Your data'),
+          group([
           link(Icons.shield_outlined, 'Encrypted backup & restore', 'A file only you can open, with your recovery key', () async {
             await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BackupPage(vault: scope.vault)));
             await scope.refresh();
@@ -706,9 +745,11 @@ class _SettingsPageState extends State<SettingsPage> {
               scope.lock();
             },
           ),
+          ]),
           const SectionLabel('Appearance'),
+          group([
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
             child: SegmentedButton<String>(
               segments: const [
                 ButtonSegment(value: 'system', label: Text('Auto')),
@@ -719,9 +760,11 @@ class _SettingsPageState extends State<SettingsPage> {
               onSelectionChanged: (v) => scope.setSetting('theme', v.first),
             ),
           ),
+          ]),
           const SectionLabel('About'),
+          group([
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+            padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.xs),
             child: Text(
               'SheCare keeps everything on this phone. It has no account, no internet permission in release builds, no analytics and no ads.\n\n'
               'Period, ovulation and fertile-window dates are calendar estimates for information only. They can\'t confirm ovulation, aren\'t a method of contraception and aren\'t a medical diagnosis or treatment. Talk to a doctor about anything that worries you.',
@@ -733,6 +776,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     padding: EdgeInsets.all(Space.md),
                     child: BrandMark(size: 56),
                   ))),
+          ]),
           if (hasPin == true)
             Padding(
               padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, 0),

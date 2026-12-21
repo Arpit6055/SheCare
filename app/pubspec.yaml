@@ -61,6 +61,7 @@ flutter:
     - assets/fonts/OFL.txt
     - assets/fonts/PlusJakartaSans-OFL.txt
     - assets/emoji/
+    - assets/emoji/hd/
     - assets/licenses/
 
   fonts:

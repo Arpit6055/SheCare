@@ -51,7 +51,9 @@ ThemeData withDeviceFonts(ThemeData t) {
 
 Future<void> loadFonts() async {
   final root = Directory.current.path; // app/
-  final sdk = '$root/../.tooling/flutter/bin/cache/artifacts/material_fonts';
+  // FLUTTER_ROOT is set by `flutter test`; the .tooling path is the Windows PC layout.
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '$root/../.tooling/flutter';
+  final sdk = '$flutterRoot/bin/cache/artifacts/material_fonts';
   Future<void> family(String name, List<String> files) async {
     final loader = FontLoader(name);
     for (final f in files) {
@@ -61,10 +63,10 @@ Future<void> loadFonts() async {
     await loader.load();
   }
 
-  await family('Ahem', ['$sdk/roboto-regular.ttf', '$sdk/roboto-medium.ttf', '$sdk/roboto-bold.ttf']);
-  await family('FlutterTest', ['$sdk/roboto-regular.ttf', '$sdk/roboto-medium.ttf', '$sdk/roboto-bold.ttf']);
-  await family('Roboto', ['$sdk/roboto-regular.ttf', '$sdk/roboto-medium.ttf', '$sdk/roboto-bold.ttf']);
-  await family('MaterialIcons', ['$sdk/materialicons-regular.otf']);
+  await family('Ahem', ['$sdk/Roboto-Regular.ttf', '$sdk/Roboto-Medium.ttf', '$sdk/Roboto-Bold.ttf']);
+  await family('FlutterTest', ['$sdk/Roboto-Regular.ttf', '$sdk/Roboto-Medium.ttf', '$sdk/Roboto-Bold.ttf']);
+  await family('Roboto', ['$sdk/Roboto-Regular.ttf', '$sdk/Roboto-Medium.ttf', '$sdk/Roboto-Bold.ttf']);
+  await family('MaterialIcons', ['$sdk/MaterialIcons-Regular.otf']);
   await family('PlusJakartaSans', [
     for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) '$root/assets/fonts/PlusJakartaSans-$w.ttf',
   ]);

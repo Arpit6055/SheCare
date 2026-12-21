@@ -42,14 +42,7 @@ class PeriodRecall extends StatefulWidget {
   final ValueChanged<List<RecalledPeriod>> onChanged;
   final ValueChanged<int?> onUsualDays;
   final List<DailyLog> existing;
-  const PeriodRecall({
-    super.key,
-    required this.periods,
-    required this.usualDays,
-    required this.onChanged,
-    required this.onUsualDays,
-    this.existing = const [],
-  });
+  const PeriodRecall({super.key, required this.periods, required this.usualDays, required this.onChanged, required this.onUsualDays, this.existing = const []});
   @override
   State<PeriodRecall> createState() => _PeriodRecallState();
 }
@@ -95,10 +88,7 @@ class _PeriodRecallState extends State<PeriodRecall> {
           padding: const EdgeInsets.symmetric(horizontal: Space.xl),
           child: Semantics(
             liveRegion: true,
-            child: Text(
-              message ?? nudge,
-              style: context.type.bodyMedium?.copyWith(color: message != null ? Theme.of(context).colorScheme.error : t.inkSoft),
-            ),
+            child: Text(message ?? nudge, style: context.type.bodyMedium?.copyWith(color: message != null ? Theme.of(context).colorScheme.error : t.inkSoft)),
           ),
         ),
         if (ps.isNotEmpty) ...[
@@ -112,9 +102,11 @@ class _PeriodRecallState extends State<PeriodRecall> {
                 for (final p in ps.reversed)
                   InputChip(
                     avatar: Icon(p.end == null ? Icons.water_drop_outlined : Icons.water_drop, size: 18, color: t.period),
-                    label: Text(p.end == null
-                        ? '${DateFormat.MMMd().format(p.start)}${widget.usualDays == null ? '' : ' · ~${widget.usualDays} days'}'
-                        : '${DateFormat.MMMd().format(p.start)} – ${DateFormat.MMMd().format(p.end!)}'),
+                    label: Text(
+                      p.end == null
+                          ? '${DateFormat.MMMd().format(p.start)}${widget.usualDays == null ? '' : ' · ~${widget.usualDays} days'}'
+                          : '${DateFormat.MMMd().format(p.start)} – ${DateFormat.MMMd().format(p.end!)}',
+                    ),
                     deleteButtonTooltipMessage: 'Remove this period',
                     onDeleted: () => widget.onChanged([...ps]..remove(p)),
                   ),
@@ -124,13 +116,7 @@ class _PeriodRecallState extends State<PeriodRecall> {
         ],
         const SizedBox(height: Space.md),
         for (var i = 0; i < months; i++)
-          _RecallMonth(
-            month: DateTime.utc(first.year, first.month - i),
-            periods: ps,
-            usualDays: widget.usualDays,
-            existing: widget.existing,
-            onTap: tap,
-          ),
+          _RecallMonth(month: DateTime.utc(first.year, first.month - i), periods: ps, usualDays: widget.usualDays, existing: widget.existing, onTap: tap),
         if (months <= maxRecallMonths)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.xl),
@@ -152,12 +138,7 @@ class _PeriodRecallState extends State<PeriodRecall> {
             spacing: Space.sm,
             runSpacing: Space.sm,
             children: [
-              for (final d in [3, 4, 5, 6, 7, 8])
-                ChoiceChip(
-                  label: Text('$d days'),
-                  selected: widget.usualDays == d,
-                  onSelected: (_) => widget.onUsualDays(d),
-                ),
+              for (final d in [3, 4, 5, 6, 7, 8]) ChoiceChip(label: Text('$d days'), selected: widget.usualDays == d, onSelected: (_) => widget.onUsualDays(d)),
               ChoiceChip(label: const Text('Not sure'), selected: widget.usualDays == null, onSelected: (_) => widget.onUsualDays(null)),
             ],
           ),
@@ -261,7 +242,7 @@ class _RecallMonth extends StatelessWidget {
   Widget build(BuildContext context) {
     final today = day(DateTime.now());
     final days = DateTime.utc(month.year, month.month + 1, 0).day;
-    final lead = month.weekday - 1;
+    final lead = weekLead(context, month);
     final logged = periodDays(existing, today);
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.sm, Space.md, Space.sm, Space.md),
@@ -276,29 +257,28 @@ class _RecallMonth extends StatelessWidget {
           ExcludeSemantics(
             child: Row(
               children: [
-                for (final d in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                  Expanded(child: Center(child: Text(d, style: context.type.labelSmall))),
+                for (final d in weekHeaders(context))
+                  Expanded(
+                    child: Center(child: Text(d, style: context.type.labelSmall)),
+                  ),
               ],
             ),
           ),
           const SizedBox(height: Space.xs),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 50),
-            itemCount: lead + days,
-            itemBuilder: (context, i) {
-              if (i < lead) return const SizedBox.shrink();
-              final d = DateTime.utc(month.year, month.month, i - lead + 1);
-              return RecallDay(
-                date: d,
-                kind: recallKind(d, periods, usualDays, logged),
-                today: d == today,
-                future: d.isAfter(today),
-                onTap: () => onTap(d),
-              );
-            },
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 50),
+              itemCount: lead + days,
+              itemBuilder: (context, i) {
+                if (i < lead) return const SizedBox.shrink();
+                final d = DateTime.utc(month.year, month.month, i - lead + 1);
+                return RecallDay(date: d, kind: recallKind(d, periods, usualDays, logged), today: d == today, future: d.isAfter(today), onTap: () => onTap(d));
+              },
+            ),
           ),
         ],
       ),
@@ -381,12 +361,7 @@ class RecallDay extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               '${date.day}',
-              style: TextStyle(
-                fontFamily: sans,
-                fontSize: 16,
-                fontWeight: solid || today ? FontWeight.w700 : FontWeight.w500,
-                color: fg,
-              ),
+              style: TextStyle(fontFamily: sans, fontSize: 16, fontWeight: solid || today ? FontWeight.w700 : FontWeight.w500, color: fg),
             ),
           ),
         ),

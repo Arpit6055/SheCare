@@ -76,7 +76,7 @@ class Palette {
   static const predictedNight = Color(0xFFE88AAE);
   static const fertileNight = Color(0xFFC39BF0); // 8.3:1
   static const fertileSoftNight = Color(0xFF33264A);
-  static const restNight = Color(0xFF3A3036);
+  static const restNight = Color(0xFF4D4049); // lifted: the ring track must read on nightCard
   static const plumNight = Color(0xFFD7B4E6);
   static const plumSoftNight = Color(0xFF35263E);
   static const glowPlum = Color(0xFF5A2A4A);
@@ -86,6 +86,20 @@ class Palette {
   static const tileLilacNight = Color(0xFF2B2238);
   static const tilePeachNight = Color(0xFF342520);
   static const tileMintNight = Color(0xFF1E2C27);
+}
+
+/// The locale's week: how many blank cells precede the 1st of [month], and
+/// the narrow weekday headers in display order. Today, Calendar and Recall
+/// all use this, so the week starts on the same day everywhere.
+int weekLead(BuildContext context, DateTime month) {
+  final first = MaterialLocalizations.of(context).firstDayOfWeekIndex; // 0 = Sunday
+  return (DateTime.utc(month.year, month.month).weekday % 7 - first + 7) % 7;
+}
+
+List<String> weekHeaders(BuildContext context) {
+  final l = MaterialLocalizations.of(context);
+  final first = l.firstDayOfWeekIndex;
+  return [for (var i = 0; i < 7; i++) l.narrowWeekdays[(first + i) % 7]];
 }
 
 /// 4-point spacing scale.

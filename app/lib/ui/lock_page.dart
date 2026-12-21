@@ -135,7 +135,9 @@ class _LockPageState extends State<LockPage> {
             mood: Mood.bloom,
             child: SafeArea(
               child: LayoutBuilder(
-                builder: (context, box) => SingleChildScrollView(
+                builder: (context, box) {
+                  final tight = box.maxHeight < 700 && MediaQuery.textScalerOf(context).scale(10) > 15;
+                  return SingleChildScrollView(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: box.maxHeight),
                     child: Center(
@@ -146,13 +148,18 @@ class _LockPageState extends State<LockPage> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              // On a short screen with large text the art gives way
+                              // (or shrinks to carry the lockout timer), so the
+                              // whole keypad and the recovery link fit without
+                              // scrolling.
+                              if (!tight || wait > 0)
                               Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  EmojiDisc(Emoji.locked, size: box.maxHeight < 700 ? 88 : 120),
+                                  EmojiDisc(Emoji.locked, size: tight ? 56 : box.maxHeight < 700 ? 88 : 120),
                                   if (wait > 0)
                                     SizedBox.square(
-                                      dimension: box.maxHeight < 700 ? 88 : 120,
+                                      dimension: tight ? 56 : box.maxHeight < 700 ? 88 : 120,
                                       child: CircularProgressIndicator(
                                         value: (wait / lockTotal).clamp(0.0, 1.0),
                                         strokeWidth: 3,
@@ -177,7 +184,7 @@ class _LockPageState extends State<LockPage> {
                                 style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
                                 textAlign: TextAlign.center,
                               ),
-                              const SizedBox(height: Space.xl),
+                              SizedBox(height: tight ? Space.md : Space.xl),
                               Shake(
                                 trigger: shakes,
                                 child: PinDots(filled: digits.length, total: known, busy: widget.busy, error: isError && digits.isEmpty),
@@ -191,7 +198,7 @@ class _LockPageState extends State<LockPage> {
                                   style: context.type.bodyMedium?.copyWith(color: isError ? err : t.inkSoft),
                                 ),
                               ),
-                              const SizedBox(height: Space.lg),
+                              SizedBox(height: tight ? Space.sm : Space.lg),
                               PinKeypad(
                                 enabled: !widget.busy && wait == 0,
                                 onDigit: add,
@@ -231,7 +238,8 @@ class _LockPageState extends State<LockPage> {
                       ),
                     ),
                   ),
-                ),
+                );
+                },
               ),
             ),
           ),

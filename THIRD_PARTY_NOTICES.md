@@ -11,6 +11,10 @@ shown in the app under Settings → Open-source licences.
   `app/assets/licenses/fluentui-emoji-LICENSE.txt`.
 - Changes: resized from the 256 px originals to 84 / 168 / 252 px and
   re-encoded as lossy WebP with alpha (`app/assets/emoji/`, `2.0x/`, `3.0x/`).
+  Twelve of them also have a 768 px master in `app/assets/emoji/hd/`: the
+  256 px original upscaled 4x with Real-ESRGAN (`realesrgan-x4plus`, BSD-3,
+  run offline at build time, not shipped), blended 65/35 with a Lanczos
+  upscale, alpha rebuilt from the original's mask, downsized to 768 px.
 - Files used: drop_of_blood, pink_heart, sparkling_heart, sparkles,
   spiral_calendar, cherry_blossom, tulip, hibiscus, hot_beverage,
   teacup_without_handle, droplet, pill, crescent_moon, sun, sleeping_face,

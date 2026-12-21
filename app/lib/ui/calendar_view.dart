@@ -56,13 +56,13 @@ class _CalendarViewState extends State<CalendarView> {
     final model = CalendarModel(scope.state, scope.logs, DateTime.now(), showFertility: scope.showFertility);
     final first = DateTime.utc(month.year, month.month);
     final days = DateTime.utc(month.year, month.month + 1, 0).day;
-    final lead = first.weekday - 1; // Monday first
+    final lead = weekLead(context, first);
     final isThisMonth = month.year == DateTime.now().year && month.month == DateTime.now().month;
     final today = day(DateTime.now());
     final edit = editing;
     final canEdit = !isPregnant(scope.settings);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(6, Space.md, 6, navClearance),
+      padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, navClearance),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.lg - 2, 0, Space.xs, 0),
@@ -72,7 +72,13 @@ class _CalendarViewState extends State<CalendarView> {
                 child: Semantics(
                   header: true,
                   liveRegion: true,
-                  child: Text(DateFormat.yMMMM().format(month), style: context.type.headlineLarge),
+                  // Large headings grow less than body text, as Android 14's non-linear
+                  // font scaling does (28 sp reaches about 1.4x at a 200% setting).
+                  // This keeps "December" from breaking mid-word on small phones.
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.4,
+                    child: Text(DateFormat.yMMMM().format(month), style: context.type.headlineLarge),
+                  ),
                 ),
               ),
               IconButton(tooltip: 'Previous month', onPressed: () => shift(-1), icon: const Icon(Icons.chevron_left)),
@@ -114,22 +120,29 @@ class _CalendarViewState extends State<CalendarView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Tap days to mark or unmark your period', style: context.type.titleMedium),
-                  Text('Change as many days and months as you like, then save once. Undo is offered after saving.', style: context.type.bodySmall?.copyWith(color: context.tone.ink)),
+                  Text(
+                    'Change as many days and months as you like, then save once. Undo is offered after saving.',
+                    style: context.type.bodySmall?.copyWith(color: context.tone.ink),
+                  ),
                   const SizedBox(height: Space.sm),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: Wrap(
-                    spacing: Space.sm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton(style: TextButton.styleFrom(foregroundColor: context.tone.ink), onPressed: saving ? null : () => setState(() => editing = null), child: const Text('Cancel')),
-                      FilledButton(
-                        style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
-                        onPressed: saving ? null : () => save(scope),
-                        child: const Text('Save'),
-                      ),
-                    ],
-                  ),
+                      spacing: Space.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(foregroundColor: context.tone.ink),
+                          onPressed: saving ? null : () => setState(() => editing = null),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+                          onPressed: saving ? null : () => save(scope),
+                          child: const Text('Save'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -140,48 +153,56 @@ class _CalendarViewState extends State<CalendarView> {
           padding: const EdgeInsets.fromLTRB(1, Space.lg, 1, Space.lg),
           child: Column(
             children: [
-        ExcludeSemantics(
-          child: Row(
-            children: [
-              for (final d in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                Expanded(child: Center(child: Text(d, style: context.type.labelSmall))),
-            ],
-          ),
-        ),
-        const SizedBox(height: Space.xs),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 52),
-          itemCount: lead + days,
-          itemBuilder: (context, i) {
-            if (i < lead) return const SizedBox.shrink();
-            final date = DateTime.utc(month.year, month.month, i - lead + 1);
-            if (edit != null) {
-              final future = date.isAfter(today);
-              return RecallDay(
-                date: date,
-                kind: edit.contains(date) ? RecallKind.confirmed : RecallKind.none,
-                today: date == today,
-                future: future,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => editing = toggleDay(edit, date));
-                },
-              );
-            }
-            return _DayCell(
-              date: date,
-              info: model.info(date),
-              selected: date == selected,
-              today: date == today,
-              onTap: () => setState(() => selected = date),
-            );
-          },
-        ),
-        const SizedBox(height: Space.md),
-        _Legend(fertility: scope.showFertility && !(scope.state.estimate?.fertilitySuppressed ?? false)),
+              ExcludeSemantics(
+                child: Row(
+                  children: [
+                    for (final d in weekHeaders(context))
+                      Expanded(
+                        child: Center(child: Text(d, style: context.type.labelSmall)),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: Space.xs),
+              // Day digits live in fixed 48 dp circles: cap their growth at 1.3x so
+              // two-digit days stay inside. Each cell's semantics label carries the
+              // full date at the reader's own size.
+              MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 52),
+                  itemCount: lead + days,
+                  itemBuilder: (context, i) {
+                    if (i < lead) return const SizedBox.shrink();
+                    final date = DateTime.utc(month.year, month.month, i - lead + 1);
+                    if (edit != null) {
+                      final future = date.isAfter(today);
+                      return RecallDay(
+                        date: date,
+                        kind: edit.contains(date) ? RecallKind.confirmed : RecallKind.none,
+                        today: date == today,
+                        future: future,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => editing = toggleDay(edit, date));
+                        },
+                      );
+                    }
+                    return _DayCell(
+                      date: date,
+                      info: model.info(date),
+                      selected: date == selected,
+                      today: date == today,
+                      onTap: () => setState(() => selected = date),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: Space.md),
+              _Legend(fertility: scope.showFertility && !(scope.state.estimate?.fertilitySuppressed ?? false)),
             ],
           ),
         ),
@@ -340,10 +361,19 @@ class _Legend extends StatelessWidget {
     final t = context.tone;
     Widget item(Widget swatch, String text) => Row(
       mainAxisSize: MainAxisSize.min,
-      children: [swatch, const SizedBox(width: Space.sm), Flexible(child: Text(text, style: context.type.bodySmall?.copyWith(color: t.ink)))],
+      children: [
+        swatch,
+        const SizedBox(width: Space.sm),
+        Flexible(
+          child: Text(text, style: context.type.bodySmall?.copyWith(color: t.ink)),
+        ),
+      ],
     );
-    Widget circle({Color? fill, BoxBorder? border}) =>
-        Container(width: 18, height: 18, decoration: BoxDecoration(shape: BoxShape.circle, color: fill, border: border));
+    Widget circle({Color? fill, BoxBorder? border}) => Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: fill, border: border),
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.sm),
       child: Wrap(
@@ -351,13 +381,37 @@ class _Legend extends StatelessWidget {
         runSpacing: Space.sm,
         children: [
           item(circle(fill: t.period), 'Period'),
-          item(circle(fill: t.periodSoft.withValues(alpha: .55), border: _DashedBorder(color: t.predicted)), 'Could start (estimate)'),
+          item(
+            circle(
+              fill: t.periodSoft.withValues(alpha: .55),
+              border: _DashedBorder(color: t.predicted),
+            ),
+            'Could start (estimate)',
+          ),
           if (fertility) ...[
             item(circle(fill: t.fertileSoft), 'Fertile (estimate)'),
-            item(circle(fill: t.fertileSoft, border: Border.all(color: t.fertile, width: 2)), 'Ovulation (estimate)'),
+            item(
+              circle(
+                fill: t.fertileSoft,
+                border: Border.all(color: t.fertile, width: 2),
+              ),
+              'Ovulation (estimate)',
+            ),
           ],
-          item(SizedBox(width: 18, child: Center(child: _Dot(color: t.period, hollow: true))), 'Spotting'),
-          item(SizedBox(width: 18, child: Center(child: _Dot(color: t.inkSoft))), 'Check-in'),
+          item(
+            SizedBox(
+              width: 18,
+              child: Center(child: _Dot(color: t.period, hollow: true)),
+            ),
+            'Spotting',
+          ),
+          item(
+            SizedBox(
+              width: 18,
+              child: Center(child: _Dot(color: t.inkSoft)),
+            ),
+            'Check-in',
+          ),
         ],
       ),
     );
@@ -392,7 +446,9 @@ class _DayDetail extends StatelessWidget {
             const SizedBox(height: Space.xs),
             Row(
               children: [
-                Flexible(child: Text(kindLabel(info.kind), style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft))),
+                Flexible(
+                  child: Text(kindLabel(info.kind), style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft)),
+                ),
                 if (info.kind == DayKind.predicted || info.kind == DayKind.fertile || info.kind == DayKind.ovulation) ...[
                   const SizedBox(width: Space.sm),
                   const EstimateTag(),
@@ -409,10 +465,7 @@ class _DayDetail extends StatelessWidget {
               style: context.type.bodySmall,
             ),
           ],
-          if (summary.isNotEmpty) ...[
-            const SizedBox(height: Space.md),
-            Text(summary.join(' · '), style: context.type.bodyMedium),
-          ],
+          if (summary.isNotEmpty) ...[const SizedBox(height: Space.md), Text(summary.join(' · '), style: context.type.bodyMedium)],
           if (log != null && log.notes.isNotEmpty) ...[
             const SizedBox(height: Space.sm),
             Text('“${log.notes}”', style: context.type.bodyMedium?.copyWith(fontStyle: FontStyle.italic)),
