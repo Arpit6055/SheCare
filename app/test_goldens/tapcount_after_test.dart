@@ -16,6 +16,7 @@ import 'package:avela/ui/scope.dart';
 import 'package:avela/ui/tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 
 import 'support.dart';
 
@@ -43,6 +44,12 @@ void main() {
   }
 
   Finder cell(DateTime d) => find.byWidgetPredicate((w) => w is RecallDay && w.date == d);
+  Finder dayCell(DateTime d) => find.byWidgetPredicate((w) {
+        if (w is! Semantics) return false;
+        final l = w.properties.label ?? '';
+        final name = DateFormat.MMMMEEEEd().format(d);
+        return w.properties.button == true && (l == name || l.startsWith('$name,'));
+      });
 
   /// Taps a recall day, first revealing earlier months if it isn't shown yet.
   Future<void> tapDay(WidgetTester t, Counter c, DateTime d) async {
@@ -149,16 +156,17 @@ void main() {
     for (var i = 0; i < months; i++) {
       await tap(t, c, find.byTooltip('Previous month'));
     }
-    await tap(t, c, find.text('Edit period days'));
-    for (var d = target; !d.isAfter(targetEnd); d = d.add(const Duration(days: 1))) {
-      // Days of a month view: tap each day of the period (5 days).
-      final f = cell(d);
-      if (f.evaluate().isEmpty) {
-        await tap(t, c, find.byTooltip('Next month'));
-      }
-      await tap(t, c, cell(d));
+    // Tap the first day, "Period started here" (the usual length fills in),
+    // then the real last day, "End here". No dialogs, no edit mode.
+    Future<void> day(DateTime d) async {
+      if (dayCell(d).evaluate().isEmpty) await tap(t, c, find.byTooltip(d.isAfter(target) ? 'Next month' : 'Previous month'));
+      await tap(t, c, dayCell(d));
     }
-    await tap(t, c, find.text('Save'));
+
+    await day(target);
+    await tap(t, c, find.text('Period started here'));
+    await day(targetEnd);
+    if (find.text('End here').evaluate().isNotEmpty) await tap(t, c, find.text('End here'));
     final ps = cycleState(v.store, DateTime.now()).periods;
     expect(ps.any((p) => p.start == target && p.end == targetEnd), isTrue);
     results['backfill_forgotten_period_start_end'] = c.toJson();
@@ -178,5 +186,22 @@ void main() {
     final ps = cycleState(v.store, DateTime.now()).periods;
     expect(ps.any((p) => p.start == target && p.end == targetEnd), isTrue);
     results['backfill_via_add_past_periods'] = c.toJson();
+  });
+
+  testWidgets('change the last day of the latest period (was 7 taps, 2 stacked modals)', (t) async {
+    phone(t);
+    final v = FakeVault(logs: [start(70), end(65), start(12), end(8)]);
+    await t.pumpWidget(shell(v));
+    await t.pumpAndSettle();
+    final c = Counter();
+    final newEnd = ago(9);
+    await tap(t, c, find.byTooltip('Calendar'));
+    if (dayCell(newEnd).evaluate().isEmpty) await tap(t, c, find.byTooltip('Previous month'));
+    await tap(t, c, dayCell(newEnd));
+    await tap(t, c, find.text('End here'));
+    final ps = cycleState(v.store, DateTime.now()).periods;
+    expect(ps.any((p) => p.start == ago(12) && p.end == newEnd), isTrue);
+    expect(find.byType(Dialog), findsNothing);
+    results['change_end_of_latest_period'] = c.toJson();
   });
 }

@@ -9,10 +9,25 @@ import '../cycle_engine.dart';
 import '../domain.dart';
 import '../modes.dart';
 import '../period_actions.dart';
-import 'recall.dart';
+import '../period_flow.dart';
 import 'scope.dart';
 import 'sheets.dart';
 import 'tokens.dart';
+
+/// Lets any screen open the calendar on a given day ("Change dates",
+/// "Pick on calendar", Insights' "Edit dates"). The shell switches to the
+/// calendar tab and the calendar jumps to that month with the day selected,
+/// its actions ready underneath.
+class CalendarRequest extends ChangeNotifier {
+  DateTime? target;
+  void go(DateTime d) {
+    target = day(d);
+    notifyListeners();
+  }
+}
+
+final calendarRequest = CalendarRequest();
+void openCalendarAt(DateTime d) => calendarRequest.go(d);
 
 class CalendarView extends StatefulWidget {
   const CalendarView({super.key});
@@ -24,29 +39,89 @@ class _CalendarViewState extends State<CalendarView> {
   DateTime month = DateTime.utc(DateTime.now().year, DateTime.now().month);
   DateTime selected = day(DateTime.now());
 
-  /// Non-null while editing period days: the days currently marked.
-  Set<DateTime>? editing;
-  bool saving = false;
+  /// While pressing and dragging across days: the period days as they will
+  /// be once the finger lifts, the day the drag started on, and whether the
+  /// drag marks days (it started on an unmarked day) or clears them.
+  Set<DateTime>? painting;
+  Set<DateTime> _paintBase = const {};
+  DateTime? _anchor, _last;
+  bool _adding = true;
+
+  @override
+  void initState() {
+    super.initState();
+    calendarRequest.addListener(_onRequest);
+  }
+
+  @override
+  void dispose() {
+    calendarRequest.removeListener(_onRequest);
+    super.dispose();
+  }
+
+  void _onRequest() {
+    final d = calendarRequest.target;
+    if (d == null || !mounted) return;
+    setState(() {
+      month = DateTime.utc(d.year, d.month);
+      selected = d;
+    });
+  }
 
   void shift(int months) => setState(() => month = DateTime.utc(month.year, month.month + months));
 
-  Future<void> save(AppScope scope) async {
-    final marked = editing!;
-    setState(() => saving = true);
+  DateTime? _dateAt(Offset local, double width, int lead, int days) {
+    if (local.dx < 0 || local.dy < 0 || local.dx >= width) return null;
+    final col = (local.dx / (width / 7)).floor().clamp(0, 6);
+    final row = (local.dy / _cellHeight).floor();
+    final i = row * 7 + col - lead;
+    if (i < 0 || i >= days) return null;
+    return DateTime.utc(month.year, month.month, i + 1);
+  }
+
+  void _paintStart(AppScope scope, DateTime? d) {
+    final today = day(DateTime.now());
+    if (d == null || d.isAfter(today) || isPregnant(scope.settings)) return;
+    HapticFeedback.mediumImpact();
+    _paintBase = periodDays(scope.logs, today);
+    _adding = !_paintBase.contains(d);
+    _anchor = d;
+    _last = d;
+    setState(() => painting = _apply(d));
+  }
+
+  void _paintMove(DateTime? d) {
+    if (_anchor == null || d == null || d == _last) return;
+    _last = d;
+    HapticFeedback.selectionClick();
+    setState(() => painting = _apply(d));
+  }
+
+  Set<DateTime> _apply(DateTime to) {
+    final today = day(DateTime.now());
+    final a = _anchor!;
+    final lo = a.isBefore(to) ? a : to, hi = a.isBefore(to) ? to : a;
+    final range = <DateTime>{
+      for (var d = lo; !d.isAfter(hi) && !d.isAfter(today); d = d.add(const Duration(days: 1))) d,
+    };
+    return _adding ? {..._paintBase, ...range} : _paintBase.difference(range);
+  }
+
+  Future<void> _paintEnd(AppScope scope) async {
+    final marked = painting;
+    _anchor = null;
+    _last = null;
+    if (marked == null) return;
     try {
       final change = applyPeriodDays(scope.logs, marked, DateTime.now());
-      if (change.save.isEmpty && change.delete.isEmpty) {
-        setState(() => editing = null);
-        return;
-      }
-      if (await scope.apply(context, change, message: change.summary)) {
+      if (change.save.isNotEmpty || change.delete.isNotEmpty) {
         HapticFeedback.mediumImpact();
-        if (mounted) setState(() => editing = null);
+        await scope.apply(context, change, message: change.summary);
       }
     } catch (e) {
       if (mounted) showPeriodError(context, e);
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted) setState(() => painting = null);
     }
   }
 
@@ -59,8 +134,12 @@ class _CalendarViewState extends State<CalendarView> {
     final lead = weekLead(context, first);
     final isThisMonth = month.year == DateTime.now().year && month.month == DateTime.now().month;
     final today = day(DateTime.now());
-    final edit = editing;
     final canEdit = !isPregnant(scope.settings);
+    final periods = scope.state.periods;
+    final current = scope.state.current;
+    final usual = usualPeriodDays(scope.state);
+    final pencilEnd = current == null ? null : usualEnd(current.start, usual);
+    final paint = painting;
     return ListView(
       padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, navClearance),
       children: [
@@ -86,65 +165,18 @@ class _CalendarViewState extends State<CalendarView> {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.lg - 2),
-          child: Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.xs,
-            children: [
-              if (!isThisMonth)
-                ActionChip(
-                  avatar: const Icon(Icons.today, size: 18),
-                  label: const Text('Today'),
-                  onPressed: () => setState(() {
-                    month = DateTime.utc(DateTime.now().year, DateTime.now().month);
-                    selected = today;
-                  }),
-                ),
-              if (canEdit && edit == null)
-                ActionChip(
-                  avatar: const Icon(Icons.edit_calendar_outlined, size: 18),
-                  label: const Text('Edit period days'),
-                  onPressed: () => setState(() => editing = periodDays(scope.logs, DateTime.now())),
-                ),
-            ],
-          ),
-        ),
-        if (edit != null)
+        if (!isThisMonth)
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, Space.sm, 0),
-            child: Panel(
-              color: context.tone.periodSoft,
-              padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.sm),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Tap days to mark or unmark your period', style: context.type.titleMedium),
-                  Text(
-                    'Change as many days and months as you like, then save once. Undo is offered after saving.',
-                    style: context.type.bodySmall?.copyWith(color: context.tone.ink),
-                  ),
-                  const SizedBox(height: Space.sm),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: Wrap(
-                      spacing: Space.sm,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        TextButton(
-                          style: TextButton.styleFrom(foregroundColor: context.tone.ink),
-                          onPressed: saving ? null : () => setState(() => editing = null),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
-                          onPressed: saving ? null : () => save(scope),
-                          child: const Text('Save'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg - 2),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ActionChip(
+                avatar: const Icon(Icons.today, size: 18),
+                label: const Text('Today'),
+                onPressed: () => setState(() {
+                  month = DateTime.utc(DateTime.now().year, DateTime.now().month);
+                  selected = today;
+                }),
               ),
             ),
           ),
@@ -169,53 +201,84 @@ class _CalendarViewState extends State<CalendarView> {
               // full date at the reader's own size.
               MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.3,
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: EdgeInsets.zero,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 52),
-                  itemCount: lead + days,
-                  itemBuilder: (context, i) {
-                    if (i < lead) return const SizedBox.shrink();
-                    final date = DateTime.utc(month.year, month.month, i - lead + 1);
-                    if (edit != null) {
-                      final future = date.isAfter(today);
-                      return RecallDay(
-                        date: date,
-                        kind: edit.contains(date) ? RecallKind.confirmed : RecallKind.none,
-                        today: date == today,
-                        future: future,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => editing = toggleDay(edit, date));
-                        },
-                      );
-                    }
-                    return _DayCell(
-                      date: date,
-                      info: model.info(date),
-                      selected: date == selected,
-                      today: date == today,
-                      onTap: () => setState(() => selected = date),
-                    );
-                  },
+                child: LayoutBuilder(
+                  builder: (context, box) => GestureDetector(
+                    // Press and hold a day, then drag: marks (or, starting on a
+                    // period day, clears) every day the finger crosses. Saved
+                    // when the finger lifts, with Undo. The day actions below
+                    // do the same one day at a time, for screen readers too.
+                    onLongPressStart: canEdit ? (d) => _paintStart(scope, _dateAt(d.localPosition, box.maxWidth, lead, days)) : null,
+                    onLongPressMoveUpdate: canEdit ? (d) => _paintMove(_dateAt(d.localPosition, box.maxWidth, lead, days)) : null,
+                    onLongPressEnd: canEdit ? (_) => _paintEnd(scope) : null,
+                    onLongPressCancel: canEdit ? () => setState(() => painting = null) : null,
+                    child: GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.zero,
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: _cellHeight),
+                      itemCount: lead + days,
+                      itemBuilder: (context, i) {
+                        if (i < lead) return const SizedBox.shrink();
+                        final date = DateTime.utc(month.year, month.month, i - lead + 1);
+                        var info = model.info(date);
+                        if (paint != null && !date.isAfter(today)) {
+                          final on = paint.contains(date);
+                          if (on && info.kind != DayKind.period) info = DayInfo(DayKind.period, logged: info.logged);
+                          if (!on && info.kind == DayKind.period) info = DayInfo(DayKind.none, logged: info.logged);
+                        }
+                        final pencilled = paint == null && pencilEnd != null && date.isAfter(today) && !date.isAfter(pencilEnd);
+                        return _DayCell(
+                          date: date,
+                          info: info,
+                          position: info.kind == DayKind.period && paint == null ? positionIn(periods, date) : null,
+                          usual: usual,
+                          pencilled: pencilled,
+                          selected: date == selected,
+                          today: date == today,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => selected = date);
+                          },
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: Space.md),
               _Legend(fertility: scope.showFertility && !(scope.state.estimate?.fertilitySuppressed ?? false)),
+              if (canEdit) ...[
+                const SizedBox(height: Space.md),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+                  child: Row(
+                    children: [
+                      Icon(Icons.touch_app_outlined, size: 18, color: context.tone.inkSoft),
+                      const SizedBox(width: Space.sm),
+                      Expanded(
+                        child: Text(
+                          'Tap a day to start or end a period there. Press and hold, then drag, to mark several days at once.',
+                          style: context.type.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: Space.lg),
-        if (edit == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-            child: _DayDetail(date: selected, info: model.info(selected)),
-          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+          child: _DayDetail(date: selected, info: model.info(selected), pencilled: pencilEnd != null && selected.isAfter(today) && !selected.isAfter(pencilEnd)),
+        ),
       ],
     );
   }
 }
+
+const double _cellHeight = 52;
 
 String kindLabel(DayKind k) => switch (k) {
   DayKind.period => 'Period, recorded',
@@ -229,9 +292,20 @@ String kindLabel(DayKind k) => switch (k) {
 class _DayCell extends StatelessWidget {
   final DateTime date;
   final DayInfo info;
-  final bool selected, today;
+  final bool selected, today, pencilled;
+  final ({int dayNo, int? of})? position;
+  final int usual;
   final VoidCallback onTap;
-  const _DayCell({required this.date, required this.info, required this.selected, required this.today, required this.onTap});
+  const _DayCell({
+    required this.date,
+    required this.info,
+    required this.selected,
+    required this.today,
+    required this.onTap,
+    this.position,
+    this.usual = 5,
+    this.pencilled = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -255,10 +329,21 @@ class _DayCell extends StatelessWidget {
       case DayKind.none:
         break;
     }
+    if (pencilled) {
+      // The rest of a period in progress, pencilled in from the usual length.
+      fill = t.periodSoft;
+      border = _DashedBorder(color: t.period);
+    }
+    final pos = position;
     final label = [
       DateFormat.MMMMEEEEd().format(date),
       if (today) 'today',
-      if (kindLabel(info.kind).isNotEmpty) kindLabel(info.kind),
+      if (pos != null)
+        pos.of == null ? 'Period, day ${pos.dayNo}, usually about $usual days' : 'Period, day ${pos.dayNo} of ${pos.of}'
+      else if (pencilled)
+        'Period likely continues, estimate'
+      else if (kindLabel(info.kind).isNotEmpty)
+        kindLabel(info.kind),
       if (info.logged && info.kind != DayKind.spotting) 'check-in logged',
     ].join(', ');
     return Semantics(
@@ -421,33 +506,125 @@ class _Legend extends StatelessWidget {
 class _DayDetail extends StatelessWidget {
   final DateTime date;
   final DayInfo info;
-  const _DayDetail({required this.date, required this.info});
+  final bool pencilled;
+  const _DayDetail({required this.date, required this.info, this.pencilled = false});
 
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
+    final t = context.tone;
     final log = scope.logFor(date);
-    final future = date.isAfter(day(DateTime.now()));
+    final today = day(DateTime.now());
+    final future = date.isAfter(today);
+    final periods = scope.state.periods;
     Period? period;
-    for (final p in scope.state.periods) {
+    for (final p in periods) {
       if (p.contains(date)) period = p;
     }
+    final usual = usualPeriodDays(scope.state);
+    final canEdit = !isPregnant(scope.settings);
+    final before = period == null && !future ? periodEndingShortlyBefore(periods, date) : null;
     final summary = <String>[
       if (log != null && log.flow != 'None') '${log.flow} ${log.flow == 'Spotting' ? '' : 'flow'}'.trim(),
       ...?log?.tags,
       if (log?.measures['energy'] != null) 'Energy: ${energyLevels[(log!.measures['energy'] as num).round()] ?? log.measures['energy']}',
     ];
+
+    Future<void> run(Change Function() make, String message) async {
+      try {
+        final change = make();
+        HapticFeedback.mediumImpact();
+        await scope.apply(context, change, message: change.summary ?? message);
+      } catch (e) {
+        if (context.mounted) showPeriodError(context, e);
+      }
+    }
+
+    final now = DateTime.now();
+    final p = period;
+    String range(DateTime s, DateTime e) {
+      final n = e.difference(s).inDays + 1;
+      return '${shortDate(s)} – ${shortDate(e)}, $n day${n == 1 ? '' : 's'}';
+    }
+
+    final actions = <Widget>[
+      if (canEdit && !future && p != null) ...[
+        if (date != p.start)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.first_page, size: 18),
+            onPressed: () => run(() => editPeriod(scope.logs, p, date, p.end, now), p.end == null ? 'Start moved to ${shortDate(date)}' : 'Period now ${range(date, p.end!)}'),
+            label: const Text('Start here'),
+          ),
+        if (p.ongoing || date != p.end || p.endInferred)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.last_page, size: 18),
+            onPressed: () => run(
+              () => p.ongoing ? endPeriod(scope.logs, date, now) : editPeriod(scope.logs, p, p.start, date, now),
+              'Period now ${range(p.start, date)}',
+            ),
+            label: Text(p.endInferred && date == p.end ? 'Confirm last day' : 'End here'),
+          ),
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: t.ink),
+          icon: const Icon(Icons.delete_outline, size: 18),
+          onPressed: () => run(() => deletePeriod(scope.logs, p, now), 'Period removed. Your notes and symptoms are kept'),
+          label: const Text('Remove period'),
+        ),
+      ],
+      if (canEdit && !future && p == null) ...[
+        FilledButton.icon(
+          icon: const Icon(Icons.water_drop_outlined, size: 18),
+          onPressed: () => run(
+            () => startWithUsualEnd(scope.logs, date, 'Medium', now, usual),
+            usualEnd(date, usual).isBefore(today)
+                ? 'Period added: ${range(date, usualEnd(date, usual))} (your usual). Tap its last day to adjust'
+                : 'Period started ${shortDate(date)}',
+          ),
+          label: const Text('Period started here'),
+        ),
+        if (before != null)
+          OutlinedButton(
+            onPressed: () => run(() => editPeriod(scope.logs, before, before.start, date, now), 'Period now ${range(before.start, date)}'),
+            child: Text('Lasted until here (from ${shortDate(before.start)})'),
+          ),
+      ],
+      if (!future)
+        FilledButton.tonal(
+          onPressed: () => openSheet<bool>(context, CheckInSheet(date: date)),
+          child: Text(log == null ? 'Add check-in' : 'Edit check-in'),
+        ),
+    ];
+
+    final pos = p == null ? null : positionIn(periods, date);
+    final long = p != null && p.end != null && p.lengthOn(p.end!) > longPeriodDays;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(longDate(date), style: context.type.titleMedium),
-          if (kindLabel(info.kind).isNotEmpty) ...[
+          if (p != null && !future && pos != null) ...[
+            const SizedBox(height: Space.xs),
+            Text(
+              pos.of == null
+                  ? 'Period day ${pos.dayNo}, in progress since ${shortDate(p.start)}'
+                  : 'Period day ${pos.dayNo} of ${pos.of} · ${shortDate(p.start)} – ${shortDate(p.end!)}${p.endInferred ? ' (last day estimated)' : ''}',
+              style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
+            ),
+          ] else if (pencilled) ...[
+            const SizedBox(height: Space.xs),
+            Row(
+              children: [
+                Flexible(child: Text('Period likely continues (your usual $usual days)', style: context.type.bodyMedium?.copyWith(color: t.inkSoft))),
+                const SizedBox(width: Space.sm),
+                const EstimateTag(),
+              ],
+            ),
+          ] else if (kindLabel(info.kind).isNotEmpty) ...[
             const SizedBox(height: Space.xs),
             Row(
               children: [
                 Flexible(
-                  child: Text(kindLabel(info.kind), style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft)),
+                  child: Text(kindLabel(info.kind), style: context.type.bodyMedium?.copyWith(color: t.inkSoft)),
                 ),
                 if (info.kind == DayKind.predicted || info.kind == DayKind.fertile || info.kind == DayKind.ovulation) ...[
                   const SizedBox(width: Space.sm),
@@ -456,13 +633,20 @@ class _DayDetail extends StatelessWidget {
               ],
             ),
           ],
-          if (period != null && !future) ...[
-            const SizedBox(height: Space.xs),
-            Text(
-              period.ongoing
-                  ? 'Period in progress since ${shortDate(period.start)}'
-                  : 'Period ${shortDate(period.start)} – ${shortDate(period.end!)}${period.endInferred ? ' (end estimated)' : ''}',
-              style: context.type.bodySmall,
+          if (long) ...[
+            const SizedBox(height: Space.sm),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline, size: 18, color: t.period),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text(
+                    'That\'s ${p.lengthOn(p.end!)} days, longer than most periods. If a date is off, tap the real last day and choose End here. If it really lasted this long, it\'s worth mentioning to a doctor.',
+                    style: context.type.bodySmall?.copyWith(color: t.ink),
+                  ),
+                ),
+              ],
             ),
           ],
           if (summary.isNotEmpty) ...[const SizedBox(height: Space.md), Text(summary.join(' · '), style: context.type.bodyMedium)],
@@ -474,32 +658,13 @@ class _DayDetail extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: Space.md),
               child: Text(
-                info.kind == DayKind.none ? 'Nothing estimated for this day.' : 'Future dates are estimates and will update as you log.',
+                info.kind == DayKind.none && !pencilled ? 'Nothing estimated for this day.' : 'Future dates are estimates and will update as you log.',
                 style: context.type.bodySmall,
               ),
             )
           else ...[
             const SizedBox(height: Space.md),
-            Wrap(
-              spacing: Space.sm,
-              runSpacing: Space.sm,
-              children: [
-                FilledButton.tonal(
-                  onPressed: () => openSheet<bool>(context, CheckInSheet(date: date)),
-                  child: Text(log == null ? 'Add check-in' : 'Edit check-in'),
-                ),
-                if (period != null)
-                  OutlinedButton(
-                    onPressed: () => openSheet<void>(context, EditPeriodSheet(period: period!)),
-                    child: const Text('Edit period'),
-                  )
-                else if (!isPregnant(scope.settings))
-                  OutlinedButton(
-                    onPressed: () => openSheet<bool>(context, StartPeriodSheet(initialDate: date)),
-                    child: const Text('Period started here'),
-                  ),
-              ],
-            ),
+            Wrap(spacing: Space.sm, runSpacing: Space.sm, children: actions),
           ],
         ],
       ),

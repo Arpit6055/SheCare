@@ -17,6 +17,10 @@ import '../health.dart';
 import '../insights.dart';
 import '../modes.dart';
 import '../period_actions.dart';
+import '../period_flow.dart';
+import '../care.dart';
+import 'calendar_view.dart' show openCalendarAt;
+import 'illustration.dart';
 import 'art.dart';
 import 'recall.dart';
 import 'scope.dart';
@@ -57,12 +61,15 @@ class TodayView extends StatelessWidget {
       children
         ..add(const _WeekStrip())
         ..add(const SizedBox(height: Space.lg))
-        ..add(_Staggered(index: 0, child: CycleDial(state: s, showFertility: scope.showFertility)))
+        // The one thing people come to do (log a period starting or
+        // ending) sits inside the hero, above the fold on a 360x640 phone.
+        ..add(_Staggered(index: 0, child: CycleDial(state: s, showFertility: scope.showFertility, action: _HeroAction(state: s))))
         ..add(const SizedBox(height: Space.md))
-        ..add(_Staggered(index: 1, child: _NextPeriod(state: s)));
+        ..add(_PeriodPanel(state: s));
+      if (CarePrefs.from(scope.settings).today) children.addAll([const SizedBox(height: Space.md), const _Staggered(index: 1, child: CareCard())]);
+      children.addAll([const SizedBox(height: Space.md), _Staggered(index: 1, child: _NextPeriod(state: s))]);
       if (fertileToday) children.addAll([const SizedBox(height: Space.md), _FertileNote(fromTest: e.lhPositive != null)]);
       if (s.status == Status.late) children.addAll([const SizedBox(height: Space.md), _LateCard(state: s)]);
-      children.addAll([const SizedBox(height: Space.lg), _PrimaryAction(state: s)]);
     }
     children.addAll([const SizedBox(height: Space.lg), const _Staggered(index: 2, child: QuickLog())]);
     if (prompts.isNotEmpty) children.addAll([const SizedBox(height: Space.md), _PromptLink(prompt: prompts.first)]);
@@ -330,7 +337,8 @@ class _PillPainter extends CustomPainter {
 class CycleDial extends StatelessWidget {
   final CycleState state;
   final bool showFertility;
-  const CycleDial({super.key, required this.state, required this.showFertility});
+  final Widget? action;
+  const CycleDial({super.key, required this.state, required this.showFertility, this.action});
 
   static Emoji emojiFor(CycleState s, bool fertileNow) {
     if (s.status == Status.onPeriod) return Emoji.dropOfBlood;
@@ -360,10 +368,7 @@ class CycleDial extends StatelessWidget {
     ].join(', ');
     int idx(DateTime d) => d.difference(latest.start).inDays + 1;
     final total = math.max(cycleDay, e == null ? defaultCycleLength : idx(e.latest));
-    return Semantics(
-      label: sem,
-      excludeSemantics: true,
-      child: Panel(
+    return Panel(
         padding: const EdgeInsets.fromLTRB(Space.lg + 4, Space.lg + 2, Space.lg + 4, Space.md),
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.3,
@@ -377,7 +382,10 @@ class CycleDial extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
-                        child: Column(
+                        child: Semantics(
+                          label: sem,
+                          excludeSemantics: true,
+                          child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(onPeriod ? 'PERIOD DAY' : 'CYCLE DAY', style: context.type.labelMedium?.copyWith(letterSpacing: 1)),
@@ -403,11 +411,13 @@ class CycleDial extends StatelessWidget {
                             ),
                           ],
                         ),
+                        ),
                       ),
                     ],
                   ),
+                  if (action != null) ...[const SizedBox(height: Space.md), action!],
                   const SizedBox(height: Space.sm),
-                  Wrap(
+                  ExcludeSemantics(child: Wrap(
                     spacing: Space.md,
                     runSpacing: Space.xs,
                     children: [
@@ -415,11 +425,11 @@ class CycleDial extends StatelessWidget {
                       if (e != null) LegendDot(color: t.periodVivid, label: 'Estimate', hollow: true),
                       if (fertility) LegendDot(color: t.fertileVivid, label: 'Fertile window (est.)', hollow: true),
                     ],
-                  ),
+                  )),
                   const SizedBox(height: Space.md),
                   // The ring's open bottom quarter is where the timeline swoops
                   // through: lay the ring out a little shorter than it paints.
-                  Align(
+                  ExcludeSemantics(child: Align(
                     alignment: Alignment.topCenter,
                     heightFactor: .86,
                     child: SizedBox.square(
@@ -450,18 +460,18 @@ class CycleDial extends StatelessWidget {
                       ),
                     ),
                   ),
-                  _Swoop(
+                  ),
+                  ExcludeSemantics(child: _Swoop(
                     total: total,
                     cycleDay: cycleDay,
                     lastBleed: latest.end == null ? cycleDay : idx(latest.end!),
                     window: e == null ? null : (idx(e.earliest), idx(e.latest)),
-                  ),
+                  )),
                 ],
               );
             },
           ),
         ),
-      ),
     );
   }
 }
@@ -756,7 +766,7 @@ class _EmptyHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: EmojiDisc(Emoji.calendar, size: 150)),
+          const Center(child: ArtworkTile(Artwork.recall, size: 160)),
           const SizedBox(height: Space.lg),
           Text('Your cycle starts here', style: context.type.headlineLarge),
           const SizedBox(height: Space.sm),
@@ -790,63 +800,237 @@ Future<void> openRecall(BuildContext context) {
 }
 
 /// One tap: a period starting today, with today's flow if one was logged.
-Future<void> startToday(BuildContext context, AppScope scope) async {
+Future<void> startToday(BuildContext context, AppScope scope) => startOn(context, scope, day(DateTime.now()));
+
+/// Logs a period starting [d] (today or a recent day) in one tap, with Undo.
+Future<void> startOn(BuildContext context, AppScope scope, DateTime d) async {
   final today = day(DateTime.now());
-  final flow = scope.logFor(today)?.flow;
+  final usual = usualPeriodDays(scope.state);
+  final flow = scope.logFor(d)?.flow;
   try {
-    final change = startPeriod(scope.logs, today, bleedingFlows.contains(flow) ? flow! : 'Medium', DateTime.now());
+    final change = startWithUsualEnd(scope.logs, d, bleedingFlows.contains(flow) ? flow! : 'Medium', DateTime.now(), usual);
     HapticFeedback.mediumImpact();
-    await scope.apply(context, change, message: change.summary ?? 'Period started today');
+    final when = d == today ? 'today' : relDay(d, today).toLowerCase() == 'yesterday' ? 'yesterday' : 'on ${shortDate(d)}';
+    final end = usualEnd(d, usual);
+    final tail = end.isBefore(today) ? '' : '. Pencilled in until ${shortDate(end)}';
+    await scope.apply(context, change, message: change.summary ?? 'Period started $when$tail');
   } catch (e) {
     if (context.mounted) showPeriodError(context, e);
   }
 }
 
-class _PrimaryAction extends StatelessWidget {
+/// Records the end of the latest period on [d], in one tap, with Undo.
+Future<void> endOn(BuildContext context, AppScope scope, Period p, DateTime d) async {
+  try {
+    final change = p.ongoing ? endPeriod(scope.logs, d, DateTime.now()) : editPeriod(scope.logs, p, p.start, d, DateTime.now());
+    HapticFeedback.mediumImpact();
+    final n = d.difference(p.start).inDays + 1;
+    await scope.apply(context, change, message: 'Period saved: ${shortDate(p.start)} – ${shortDate(d)}, $n day${n == 1 ? '' : 's'}');
+  } catch (e) {
+    if (context.mounted) showPeriodError(context, e);
+  }
+}
+
+/// The hero's own button: "Log period" or "Period ended", one tap for today.
+class _HeroAction extends StatelessWidget {
   final CycleState state;
-  const _PrimaryAction({required this.state});
+  const _HeroAction({required this.state});
   @override
   Widget build(BuildContext context) {
     final scope = AppScope.of(context);
     final current = state.current;
+    final today = day(DateTime.now());
+    final style = FilledButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+    );
     if (current != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilledButton(
-            onPressed: () async {
-              try {
-                final change = endPeriod(scope.logs, DateTime.now(), DateTime.now());
-                HapticFeedback.mediumImpact();
-                await scope.apply(context, change, message: 'Period ended today');
-              } catch (e) {
-                if (context.mounted) showPeriodError(context, e);
-              }
-            },
-            child: const Text('Period ended today'),
-          ),
-          Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              TextButton(onPressed: () => openSheet<bool>(context, const EndPeriodSheet()), child: const Text('Ended earlier?')),
-              TextButton(onPressed: () => openSheet<void>(context, EditPeriodSheet(period: current)), child: const Text('Change start date')),
-            ],
-          ),
-        ],
+      return FilledButton.icon(
+        style: style,
+        onPressed: () => endOn(context, scope, current, today),
+        icon: const Icon(Icons.check_rounded, size: 20),
+        label: const Text('Period ended today'),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FilledButton(onPressed: () => startToday(context, scope), child: const Text('Period started today')),
-        Wrap(
-          alignment: WrapAlignment.center,
+    return FilledButton.icon(
+      style: style,
+      onPressed: () => startOn(context, scope, today),
+      icon: const Icon(Icons.water_drop_outlined, size: 20),
+      label: const Text('Period started today'),
+    );
+  }
+}
+
+/// Under the hero: everything else about this period's dates, answered with
+/// chips instead of dialogs. Asks about the end when it's due.
+class _PeriodPanel extends StatelessWidget {
+  final CycleState state;
+  const _PeriodPanel({required this.state});
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final t = context.tone;
+    final today = day(DateTime.now());
+    final yesterday = today.subtract(const Duration(days: 1));
+    final usual = usualPeriodDays(state);
+    final q = endQuestion(state, today, snoozedOn: scope.settings['endAskSnooze'] as String?);
+    Widget chip(String label, VoidCallback onTap, {IconData? icon}) => ActionChip(
+      avatar: icon == null ? null : Icon(icon, size: 18),
+      label: Text(label),
+      onPressed: onTap,
+    );
+    Widget chips(List<Widget> c) => Wrap(spacing: Space.sm, runSpacing: Space.sm, children: c);
+    Widget calendarChip(DateTime focus) => chip('Pick on calendar', () => openCalendarAt(focus), icon: Icons.calendar_month_outlined);
+
+    switch (q) {
+      case OngoingEnd(:final period, :final suggested):
+        return Panel(
+          color: t.periodSoft,
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(header: true, child: Text('Has your period ended?', style: context.type.titleMedium)),
+              const SizedBox(height: Space.xs),
+              Text(
+                'It started ${shortDate(period.start)}. Yours usually last about $usual days.',
+                style: context.type.bodyMedium?.copyWith(color: t.ink),
+              ),
+              const SizedBox(height: Space.md),
+              chips([
+                FilledButton(onPressed: () => endOn(context, scope, period, suggested), child: Text('Yes, on ${shortDate(suggested)}')),
+                if (yesterday.isAfter(suggested)) chip('Yesterday', () => endOn(context, scope, period, yesterday)),
+                chip('Today', () => endOn(context, scope, period, today)),
+                chip('Still going', () {
+                  HapticFeedback.selectionClick();
+                  scope.setSetting('endAskSnooze', dateKey(today));
+                }),
+                calendarChip(period.start),
+              ]),
+            ],
+          ),
+        );
+      case MissingEnd(:final period, :final suggested):
+        final n = suggested.difference(period.start).inDays + 1;
+        return Panel(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(header: true, child: Text('When did your ${shortDate(period.start)} period end?', style: context.type.titleMedium)),
+              const SizedBox(height: Space.xs),
+              Text('Only its first day is saved. Adding the last day keeps your averages honest.',
+                  style: context.type.bodyMedium?.copyWith(color: t.inkSoft)),
+              const SizedBox(height: Space.md),
+              chips([
+                FilledButton(onPressed: () => endOn(context, scope, period, suggested), child: Text('${shortDate(suggested)} ($n days)')),
+                calendarChip(period.start),
+              ]),
+            ],
+          ),
+        );
+      case null:
+        break;
+    }
+    final current = state.current;
+    if (current != null) {
+      final end = usualEnd(current.start, usual);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextButton(onPressed: () => openSheet<bool>(context, const StartPeriodSheet()), child: const Text('Started another day?')),
-            TextButton(onPressed: () => openRecall(context), child: const Text('Add past periods')),
+            Text(
+              end.isBefore(today)
+                  ? 'Usually about $usual days for you.'
+                  : 'Usually about $usual days, so likely until ${DateFormat('EEE, MMM d').format(end)}. It\'s pencilled in on the calendar.',
+              style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
+            ),
+            const SizedBox(height: Space.sm),
+            chips([
+              if (current.start.isBefore(today)) chip('Ended yesterday', () => endOn(context, scope, current, yesterday)),
+              chip('Change dates', () => openCalendarAt(current.start), icon: Icons.edit_calendar_outlined),
+            ]),
           ],
         ),
-      ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Started on another day?', style: context.type.bodyMedium?.copyWith(color: t.inkSoft)),
+          const SizedBox(height: Space.sm),
+          chips([
+            chip('Yesterday', () => startOn(context, scope, yesterday)),
+            chip('2 days ago', () => startOn(context, scope, today.subtract(const Duration(days: 2)))),
+            calendarChip(today),
+            chip('Add past periods', () => openRecall(context), icon: Icons.history),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// The caring note on Today: one kind message a day, chosen for where you
+/// are in your cycle, with one of the owner's illustrations or your comfort
+/// buddy beside it.
+class CareCard extends StatefulWidget {
+  const CareCard({super.key});
+  @override
+  State<CareCard> createState() => _CareCardState();
+}
+
+class _CareCardState extends State<CareCard> {
+  /// Writes "shown today" once per message and day, even if the settings
+  /// store doesn't echo it back (as in tests).
+  static final _recorded = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final prefs = CarePrefs.from(scope.settings);
+    final today = day(DateTime.now());
+    final seen = careSeenFrom(scope.settings);
+    final phase = carePhase(scope.state, today);
+    final m = pickCare(CareLibrary.messages, phase, today, seen, playful: prefs.playful);
+    if (m == null) return const SizedBox.shrink();
+    final key = '${m.id}@${dateKey(today)}';
+    if (seen[m.id] != dateKey(today) && _recorded.add(key)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        scope.setSetting('careSeen', careSeenAfter(seen, m.id, today));
+      });
+    }
+    final art = Artwork.byId(m.art);
+    final buddy = Buddy.from(scope.settings);
+    final t = context.tone;
+    return Semantics(
+      container: true,
+      label: 'A note for you. ${m.text}',
+      excludeSemantics: true,
+      child: Panel(
+        color: phase == CarePhase.periodEarly || phase == CarePhase.periodLate ? t.periodSoft : null,
+        padding: const EdgeInsets.all(Space.md),
+        child: Row(
+          children: [
+            if (art != null) ArtworkTile(art, size: 88, decorative: true) else BuddyAvatar(buddy, size: 88),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(art == null ? 'A NOTE FROM ${buddy.label.toUpperCase()}' : 'A NOTE FOR YOU',
+                      style: context.type.labelSmall?.copyWith(letterSpacing: .8, color: t.inkSoft)),
+                  const SizedBox(height: Space.xs),
+                  Text(m.text, style: context.type.titleMedium?.copyWith(height: 1.3)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1259,6 +1443,8 @@ class EstimateExplainer extends StatelessWidget {
     return SheetFrame(
       title: 'How estimates work',
       content: [
+        const Center(child: ArtworkTile(Artwork.body, size: 140)),
+        const SizedBox(height: Space.lg),
         for (final p in para) ...[Text(p, style: context.type.bodyLarge), const SizedBox(height: Space.md)],
         Panel(
           padding: const EdgeInsets.all(Space.lg),

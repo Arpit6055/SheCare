@@ -33,3 +33,9 @@
 - Details: `docs/VERIFICATION.md`. Still pending: physical devices (Android 13+ permission, biometrics), clinician review, privacy policy, Play declarations.
 
 No claims of clinical validation, release readiness or real-device acceptance have been made.
+
+## Natural period dates, illustrations, caring notes (21 December 2026)
+
+- Static analysis clean. **199 unit and widget tests passed**; tap-count flows 10/10 (3 failed on 8a5183d) and now part of `tools/check.ps1`.
+- Captures across 360x640 / 412x915, light/dark, 1.0x/2.0x render with no layout exceptions; tap-target, label and contrast guidelines pass on Today and Calendar.
+- Details and before/after tap counts: `docs/redesign/NATURAL_DATES.md`. Not yet run on the emulator or a physical device.

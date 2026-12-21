@@ -6,7 +6,12 @@
 @Tags(['golden'])
 library;
 
+import 'dart:io';
+
 import 'package:avela/advanced.dart';
+import 'package:avela/care.dart';
+import 'package:avela/cycle_engine.dart';
+import 'package:avela/ui/calendar_view.dart' show openCalendarAt, CalendarView;
 import 'package:avela/domain.dart';
 import 'package:avela/main.dart';
 import 'package:avela/ui/lock_page.dart';
@@ -74,7 +79,10 @@ Future<void> tapDay(WidgetTester t, DateTime d) async {
 }
 
 void main() {
-  setUpAll(loadFonts);
+  setUpAll(() async {
+    await loadFonts();
+    CareLibrary.messages = parseCareMessages(File('assets/care/care-messages.json').readAsStringSync());
+  });
   setUp(mockChannels);
 
   for (final v in matrix) {
@@ -131,6 +139,8 @@ void main() {
           ('today_3_many', Fixtures.many()),
           ('today_4_on_period', Fixtures.onPeriod()),
           ('today_5_late', Fixtures.late()),
+          // Day 7 of a period that usually lasts 5: "Has your period ended?"
+          ('today_7_has_it_ended', [start(64), end(60), start(35), end(31), start(6)]),
         ]) {
           await t.pumpWidget(shell(logs));
           await shoot(t, name, v);
@@ -148,10 +158,16 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(nav('Calendar'));
         await shoot(t, 'calendar_1_view', v);
-        await t.tap(find.text('Edit period days'));
-        await shoot(t, 'calendar_2_edit_mode', v);
-        await t.tap(find.text('Cancel'));
+        // A day inside a period: its position and the one-tap actions.
+        final inPeriod = cycleState(Fixtures.many(), DateTime.now()).periods.last.start.add(const Duration(days: 1));
+        openCalendarAt(inPeriod);
         await t.pumpAndSettle();
+        await t.scrollUntilVisible(find.text('Remove period'), 200, scrollable: find.descendant(of: find.byType(CalendarView), matching: find.byType(Scrollable)).first);
+        await shoot(t, 'calendar_2_day_actions', v);
+        // A free day: "Period started here".
+        openCalendarAt(ago(3));
+        await t.pumpAndSettle();
+        await shoot(t, 'calendar_3_free_day', v);
         await t.tap(nav('Insights'));
         await shoot(t, 'insights_2_many', v);
         await t.pumpWidget(shell(Fixtures.none()));
@@ -187,6 +203,13 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(nav('Settings'));
         await shoot(t, 'settings_1', v);
+        await t.scrollUntilVisible(find.text('Comfort buddy'), 200, scrollable: find.descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable)).first);
+        await t.pumpAndSettle();
+        await shoot(t, 'settings_3_caring_notes', v);
+        await t.tap(find.text('Comfort buddy'));
+        await shoot(t, 'settings_4_buddy_picker', v);
+        Navigator.of(t.element(find.text('Pick your comfort buddy'))).pop();
+        await t.pumpAndSettle();
         Navigator.of(t.element(find.byType(Shell, skipOffstage: false))).push(MaterialPageRoute<String>(builder: (_) => const PinSetupPage()));
         await shoot(t, 'settings_2_pin_setup', v);
       });

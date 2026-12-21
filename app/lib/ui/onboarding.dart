@@ -8,6 +8,7 @@ import '../domain.dart';
 import '../modes.dart';
 import '../period_actions.dart';
 import 'art.dart';
+import 'illustration.dart';
 import 'pin_pad.dart';
 import 'recall.dart';
 import 'sheets.dart';
@@ -227,7 +228,9 @@ class _OnboardingState extends State<Onboarding> {
             children: [
               const Align(alignment: Alignment.centerLeft, child: Wordmark(size: 22)),
               const SizedBox(height: Space.sm),
-              const _WelcomeHero(),
+              // The owner's illustration of a girl offering a heart: warm,
+              // human, and quiet enough for a first screen.
+              const Center(child: ArtworkTile(Artwork.heart, size: 200)),
               const SizedBox(height: Space.lg),
               Semantics(
                 header: true,
@@ -494,76 +497,4 @@ class _Option extends StatelessWidget {
   }
 }
 
-/// The welcome hero: a huge display word with the 3D heart rising through it,
-/// on the stronger "bloom" mesh. Decorative; the name is read from the
-/// wordmark above.
-class _WelcomeHero extends StatelessWidget {
-  const _WelcomeHero();
-  @override
-  Widget build(BuildContext context) {
-    final ink = context.tone.ink;
-    final style = TextStyle(fontFamily: sans, fontWeight: FontWeight.w700, fontSize: 104, height: .92, letterSpacing: -5, color: ink);
-    return ExcludeSemantics(
-      child: AspectRatio(
-        aspectRatio: 1.12,
-        child: LayoutBuilder(
-          builder: (context, box) => Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned(
-                left: 0,
-                top: box.maxHeight * .02,
-                width: box.maxWidth * .62,
-                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('she', textScaler: TextScaler.noScaling, style: style)),
-              ),
-              Positioned(
-                left: box.maxWidth * .24,
-                top: box.maxHeight * .1,
-                width: box.maxWidth * .6,
-                height: box.maxWidth * .6,
-                child: const _FloatingHeart(),
-              ),
-              // "care." passes in front of the heart and "she" behind it, so
-              // the art sits inside the type rather than on top of it.
-              Positioned(
-                right: 0,
-                bottom: box.maxHeight * .02,
-                width: box.maxWidth * .86,
-                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text('care.', textScaler: TextScaler.noScaling, style: style)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
-class _FloatingHeart extends StatelessWidget {
-  const _FloatingHeart();
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) => Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // A soft contact shadow grounds the 3D heart.
-        Positioned(
-          left: box.maxWidth * .2,
-          right: box.maxWidth * .2,
-          bottom: -box.maxWidth * .02,
-          height: box.maxWidth * .12,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.rectangle,
-              borderRadius: BorderRadius.all(Radius.elliptical(box.maxWidth * .3, box.maxWidth * .06)),
-              gradient: RadialGradient(colors: [const Color(0xFF8A2A55).withValues(alpha: .22), const Color(0xFF8A2A55).withValues(alpha: 0)]),
-            ),
-          ),
-        ),
-        // One hero object, as in the reference; the 768 px master keeps it
-        // sharp at this size on 3x screens.
-        Positioned.fill(child: EmojiArt(Emoji.sparklingHeart, size: box.maxWidth)),
-      ],
-    ),
-  );
-}

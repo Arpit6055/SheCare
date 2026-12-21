@@ -14,4 +14,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Analysis failed' }
     & $flutterTool test
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+    # Tap-count flows drive the real Today and Calendar screens; a primary
+    # action that moves off-screen or behind a dialog fails here.
+    & $flutterTool test test_goldens/tapcount_after_test.dart
+    if ($LASTEXITCODE -ne 0) { throw 'Tap-count flows failed' }
 } finally { Pop-Location }

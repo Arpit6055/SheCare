@@ -7,7 +7,10 @@
 
 import 'package:flutter/services.dart';
 
+import 'care.dart';
 import 'cycle_engine.dart';
+import 'modes.dart';
+import 'period_flow.dart';
 import 'domain.dart';
 
 const _channel = MethodChannel('app.avela/privacy');
@@ -64,10 +67,30 @@ class ReminderPrefs {
 
 class ReminderEvent {
   final String kind, date, title, text;
-  const ReminderEvent(this.kind, this.date, this.title, this.text);
+
+  /// Local time "HH:mm" when it differs from the reminder time (care notes
+  /// keep to 10:00–20:00).
+  final String? time;
+  const ReminderEvent(this.kind, this.date, this.title, this.text, {this.time});
   // Only what the alarm needs. The kind stays out of storage on purpose.
-  Map<String, String> toJson() => {'date': date, 'title': title, 'text': text};
+  Map<String, String> toJson() => {'date': date, 'title': title, 'text': text, 'time': ?time};
 }
+
+const careTitle = 'A little note for you';
+
+/// Care notes keep to daytime: the reminder time, moved into 10:00–20:00.
+String careTime(ReminderPrefs p) {
+  final m = (p.hour * 60 + p.minute).clamp(10 * 60, 20 * 60);
+  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+}
+
+/// Care notes as reminder events. The message itself is the text only with
+/// "Describe reminders" on; otherwise "Tap to open.", and the lock screen
+/// always shows the neutral public version either way.
+List<ReminderEvent> careEvents(List<CareNote> notes, ReminderPrefs prefs) => [
+  for (final n in notes)
+    ReminderEvent('care', dateKey(n.date), careTitle, prefs.detailed ? n.message.text : neutralText, time: careTime(prefs)),
+];
 
 const neutralTitle = 'A gentle reminder';
 const neutralText = 'Tap to open.';
@@ -112,6 +135,13 @@ String _short(DateTime d) => '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
 Future<void> syncReminders(CycleState state, Map<String, dynamic> settings) async {
   final prefs = ReminderPrefs.from(settings);
   final events = plan(state, prefs, DateTime.now(), fertility: settings['fertility'] != false);
+  final care = CarePrefs.from(settings);
+  if (care.notify && !isPregnant(settings)) {
+    events.addAll(careEvents(
+      planCare(state, CareLibrary.messages, DateTime.now(), careSeenFrom(settings), usualDays: usualPeriodDays(state), playful: care.playful),
+      prefs,
+    ));
+  }
   try {
     await _channel.invokeMethod<void>('schedule', {
       'hour': prefs.hour,

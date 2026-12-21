@@ -63,6 +63,9 @@ flutter:
     - assets/emoji/
     - assets/emoji/hd/
     - assets/licenses/
+    - assets/art/
+    - assets/art/buddies/
+    - assets/care/
 
   fonts:
     - family: PlusJakartaSans

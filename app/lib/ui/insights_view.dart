@@ -10,6 +10,7 @@ import '../health.dart';
 import '../insights.dart';
 import '../period_actions.dart';
 import 'art.dart';
+import 'calendar_view.dart' show openCalendarAt;
 import 'scope.dart';
 import 'today.dart' show openRecall;
 import 'sheets.dart';
@@ -391,7 +392,7 @@ class _PeriodRow extends StatelessWidget {
                 title: const Text('Edit dates'),
                 onTap: () {
                   Navigator.pop(c);
-                  openSheet<void>(context, EditPeriodSheet(period: period));
+                  openCalendarAt(period.start);
                 },
               ),
               if (cycle != null && cycle!.use != CycleUse.beforeContext)

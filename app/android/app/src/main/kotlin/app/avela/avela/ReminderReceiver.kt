@@ -31,7 +31,7 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         const val DAILY_ID = 41
         const val EVENT_BASE = 100
-        const val MAX_EVENTS = 8
+        const val MAX_EVENTS = 12
         const val NEUTRAL_TITLE = "A gentle reminder"
         const val NEUTRAL_TEXT = "Tap to open."
         private const val PREFS = "reminder"
@@ -81,8 +81,13 @@ class ReminderReceiver : BroadcastReceiver() {
                 val e = events.getJSONObject(i)
                 val parts = e.optString("date").split("-").mapNotNull { it.toIntOrNull() }
                 if (parts.size != 3) continue
+                // An event may carry its own local time ("HH:mm"); care
+                // notes use it to stay within daytime hours.
+                val time = e.optString("time", "").split(":").mapNotNull { it.toIntOrNull() }
+                val h = if (time.size == 2) time[0] else hour
+                val m = if (time.size == 2) time[1] else minute
                 val at = Calendar.getInstance().apply {
-                    clear(); set(parts[0], parts[1] - 1, parts[2], hour, minute, 0)
+                    clear(); set(parts[0], parts[1] - 1, parts[2], h, m, 0)
                 }
                 if (at.timeInMillis <= System.currentTimeMillis()) continue
                 alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.timeInMillis,

@@ -19,6 +19,7 @@ import 'package:avela/ui/tokens.dart';
 import 'package:avela/vault.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 
 import '../test_goldens/support.dart' show FakeVault, mockChannels;
 
@@ -457,7 +458,9 @@ void main() {
       expect(log.tags, containsAll(['Cramps', 'Fatigue']));
       expect(taps, 4);
       expect(find.byType(BottomSheet), findsNothing);
-      // Then: ended today, one tap.
+      // Then: ended today, one tap, from the hero (back at the top).
+      await t.fling(find.byType(Scrollable).first, const Offset(0, 3000), 4000);
+      await t.pumpAndSettle();
       await tap(find.text('Period ended today'));
       expect(v.store.firstWhere((l) => l.date == dateKey(today)).periodEnd, isTrue);
     });
@@ -479,28 +482,76 @@ void main() {
       expect(v.store.any((l) => l.date == dateKey(today)), isFalse);
     });
 
-    testWidgets('calendar edit mode: mark days, save once, undo', (t) async {
+    testWidgets('calendar: tap a day, "Period started here" fills the usual length, "End here" adjusts, Undo restores', (t) async {
       t.view.physicalSize = const Size(412, 915);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
-      final v = FakeVault(logs: [DailyLog(date: dateKey(ago(40)), flow: 'Medium', periodStart: true), DailyLog(date: dateKey(ago(36)), periodEnd: true)]);
+      final v = FakeVault(logs: [
+        DailyLog(date: dateKey(ago(70)), flow: 'Medium', periodStart: true),
+        DailyLog(date: dateKey(ago(66)), periodEnd: true),
+        DailyLog(date: dateKey(ago(12)), flow: 'Medium', periodStart: true),
+        DailyLog(date: dateKey(ago(8)), periodEnd: true),
+      ]);
       await t.pumpWidget(shell(v));
       await t.tap(find.byTooltip('Calendar'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Edit period days'));
+      final target = ago(41);
+      openCalendarAt(target);
       await t.pumpAndSettle();
+      final start = find.text('Period started here');
+      await t.ensureVisible(start);
+      await t.pumpAndSettle();
+      await t.tap(start);
+      await t.pumpAndSettle();
+      var p = cycleState(v.store, DateTime.now()).periods.firstWhere((p) => p.start == target);
+      expect(p.end, target.add(const Duration(days: 4)), reason: 'usual 5 days pre-filled');
+      expect(p.endFromUsual, isTrue, reason: 'pencilled end stays out of statistics');
+      // The real last day was a day earlier: tap it, End here.
+      openCalendarAt(target.add(const Duration(days: 3)));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('End here'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('End here'));
+      await t.pumpAndSettle();
+      p = cycleState(v.store, DateTime.now()).periods.firstWhere((p) => p.start == target);
+      expect(p.end, target.add(const Duration(days: 3)));
+      expect(p.lengthKnown, isTrue);
+      // Undo puts the pencilled end back.
+      await t.tap(find.text('Undo'));
+      await t.pumpAndSettle();
+      p = cycleState(v.store, DateTime.now()).periods.firstWhere((p) => p.start == target);
+      expect(p.end, target.add(const Duration(days: 4)));
+      expect(find.byType(BottomSheet), findsNothing, reason: 'no sheets or date dialogs');
+    });
+
+    testWidgets('calendar: press, hold and drag paints a period in one gesture', (t) async {
+      t.view.physicalSize = const Size(412, 915);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final v = FakeVault(logs: [DailyLog(date: dateKey(ago(70)), flow: 'Medium', periodStart: true), DailyLog(date: dateKey(ago(66)), periodEnd: true)]);
+      await t.pumpWidget(shell(v));
+      await t.tap(find.byTooltip('Calendar'));
+      await t.pumpAndSettle();
+      // Three past days in the same visible month.
       final first = DateTime.utc(today.year, today.month);
-      final days = [for (var i = 0; i < 3; i++) first.add(Duration(days: i))].where((x) => !x.isAfter(today) && today.difference(x).inDays < 30).toList();
-      if (days.isEmpty) return; // first of month is too close to the last period
-      for (final x in days) {
-        await t.tap(find.byWidgetPredicate((w) => w is RecallDay && w.date == x));
-        await t.pump();
+      final a = today.day >= 4 ? first : first.subtract(const Duration(days: 10));
+      if (a.month != today.month) {
+        await t.tap(find.byTooltip('Previous month'));
+        await t.pumpAndSettle();
       }
-      await t.tap(find.text('Save'));
+      Finder cell(DateTime d) => find.byWidgetPredicate(
+          (w) => w is Semantics && (w.properties.label ?? '').startsWith('${DateFormat.MMMMEEEEd().format(d)},') || w is Semantics && w.properties.label == DateFormat.MMMMEEEEd().format(d));
+      final b = a.add(const Duration(days: 2));
+      final g = await t.startGesture(t.getCenter(cell(a)));
+      await t.pump(const Duration(milliseconds: 600)); // long press
+      await g.moveTo(t.getCenter(cell(a.add(const Duration(days: 1)))));
+      await t.pump();
+      await g.moveTo(t.getCenter(cell(b)));
+      await t.pump();
+      await g.up();
       await t.pumpAndSettle();
-      final s = cycleState(v.store, DateTime.now());
-      expect(s.periods.any((p) => p.start == days.first), isTrue);
-      expect(find.byType(CalendarView), findsOneWidget);
+      final ps = cycleState(v.store, DateTime.now()).periods;
+      expect(ps.any((p) => p.start == a && p.end == b), isTrue, reason: '${ps.map((p) => '${p.start}-${p.end}')}');
     });
   });
 
@@ -550,7 +601,8 @@ void main() {
           await t.tap(find.byTooltip('Calendar'));
           await t.pumpAndSettle();
           await check();
-          await t.tap(find.text('Edit period days'));
+          // The selected day's actions (Start here / End here / Remove).
+          openCalendarAt(ago(10));
           await t.pumpAndSettle();
           await check();
           h.dispose();

@@ -12,6 +12,8 @@ import 'reminders.dart';
 import 'reports.dart';
 import 'ui/art.dart';
 import 'ui/calendar_view.dart';
+import 'ui/illustration.dart';
+import 'care.dart';
 import 'ui/insights_view.dart';
 import 'ui/lock_page.dart';
 import 'ui/onboarding.dart';
@@ -26,9 +28,10 @@ export 'ui/onboarding.dart' show Onboarding, OnboardingResult;
 
 const platform = MethodChannel('app.avela/privacy');
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerLicenses();
+  await CareLibrary.load();
   runApp(const Avela());
 }
 
@@ -294,6 +297,22 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int tab = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    calendarRequest.addListener(_toCalendar);
+  }
+
+  @override
+  void dispose() {
+    calendarRequest.removeListener(_toCalendar);
+    super.dispose();
+  }
+
+  void _toCalendar() {
+    if (mounted) go(1);
+  }
+
   void go(int i) {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (i != tab) HapticFeedback.selectionClick();
@@ -549,12 +568,18 @@ class _SettingsPageState extends State<SettingsPage> {
     if (s['reminder'] == true) await scope.setSetting('reminder', false); // migrated
   }
 
+  Future<void> setCare(CarePrefs p) async {
+    if (p.notify && !CarePrefs.from(s).notify) await requestNotificationPermission();
+    await scope.setSetting('care', p.toJson());
+  }
+
   Future<String?> askPin(String title) =>
       Navigator.of(context).push<String>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PinSetupPage(title: title)));
 
   @override
   Widget build(BuildContext context) {
     final r = ReminderPrefs.from(s);
+    final care = CarePrefs.from(s);
     final t = TimeOfDay(hour: r.hour, minute: r.minute);
     Widget link(IconData icon, String title, String? sub, VoidCallback onTap) => ListTile(
       leading: Icon(icon),
@@ -685,6 +710,29 @@ class _SettingsPageState extends State<SettingsPage> {
                 : 'Off: every reminder just says "A gentle reminder".',
             r.detailed,
             (v) => setReminders(r.copyWith(detailed: v)),
+          ),
+          ]),
+          const SectionLabel('Caring notes'),
+          group([
+          toggle('A kind note on Today', 'One short message a day, chosen for where you are in your cycle', care.today, icon: Icons.favorite_border,
+              (v) => setCare(care.copyWith(today: v))),
+          toggle('Playful wording', 'Lines like "Treat yourself to chocolate today, girl". Off keeps them gentle and plain.', care.playful,
+              icon: Icons.emoji_emotions_outlined, (v) => setCare(care.copyWith(playful: v))),
+          toggle(
+            'Send a note on period days',
+            r.detailed
+                ? 'At most one a day, between 10 am and 8 pm. The lock screen only shows "A gentle reminder".'
+                : 'At most one a day, between 10 am and 8 pm. It says "A little note for you"; turn on Describe reminders to see the message itself.',
+            care.notify,
+            icon: Icons.notifications_none,
+            (v) => setCare(care.copyWith(notify: v)),
+          ),
+          ListTile(
+            leading: BuddyAvatar(Buddy.from(s), size: 40),
+            title: const Text('Comfort buddy'),
+            subtitle: Text('${Buddy.from(s).label} · signs notes that have no picture'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => pickBuddy(context, scope),
           ),
           ]),
           const SectionLabel('Estimates'),
