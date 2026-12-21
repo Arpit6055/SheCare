@@ -65,6 +65,7 @@ flutter:
     - assets/licenses/
     - assets/art/
     - assets/art/sprites/
+    - assets/art/stickers/
     - assets/care/
 
   fonts:

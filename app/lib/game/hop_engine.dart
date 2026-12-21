@@ -145,7 +145,7 @@ class HopWorld {
   static const buddyX = 2.2;
 
   /// How far ahead obstacles are created.
-  static const lookahead = 16.0;
+  static const lookahead = 24.0;
   static const startLives = 3;
   static const protectTime = 1.4;
 

@@ -22,6 +22,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../cycle_engine.dart' show Status;
+import '../main.dart' show ListenableScope;
 import '../ui/illustration.dart';
 import '../ui/scope.dart';
 import '../ui/tokens.dart';
@@ -38,8 +39,9 @@ Future<void> openBuddyHop(BuildContext context) {
     PageRouteBuilder<void>(
       transitionDuration: Motion.reduced(context) ? Duration.zero : const Duration(milliseconds: 560),
       reverseTransitionDuration: Motion.reduced(context) ? Duration.zero : const Duration(milliseconds: 380),
-      pageBuilder: (_, _, _) =>
-          AppScope(logs: scope.logs, settings: scope.settings, vault: scope.vault, refresh: scope.refresh, lock: scope.lock, child: const BuddyHopPage()),
+      // A live scope, so the best score and postcards saved during play are
+      // read back (a snapshot of the settings would go stale).
+      pageBuilder: (_, _, _) => ListenableScope(parent: scope, builder: (_) => const BuddyHopPage()),
       transitionsBuilder: (_, a, _, child) => FadeTransition(
         opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
         child: child,
@@ -130,9 +132,17 @@ enum _Phase { ready, playing, paused, over }
 class _Geo {
   final Size size;
   final double u, ground;
-  // The ground sits so that the controls under it get at least 236 px, and
-  // tall phones keep more sky than grass.
-  _Geo(this.size) : u = math.min(size.height * .105, size.width / 7.2), ground = size.height - math.max(size.height * .27, 236.0);
+
+  /// The game turns the phone sideways; portrait is kept for tablets in
+  /// split screen and for tests.
+  bool get landscape => size.width > size.height;
+  // Landscape: the ground at 80% of the height, about 18 units of world
+  // across a phone. Portrait: the controls under the ground get at least
+  // 236 px, and tall phones keep more sky than grass.
+  _Geo(this.size)
+    : u = size.width > size.height ? math.min(size.height * .12, size.width / 9) : math.min(size.height * .105, size.width / 7.2),
+      ground = size.width > size.height ? size.height * .8 : size.height - math.max(size.height * .27, 236.0);
+  double get sidePanel => math.min(380, size.width * .44);
   double get sprite => u * 1.4;
   Offset at(double x, double y) => Offset(x * u, ground - y * u);
 }
@@ -228,7 +238,12 @@ class BuddyHopPage extends StatefulWidget {
   /// screenshots of later stages and for tests.
   @visibleForTesting
   final bool autopilot;
-  const BuddyHopPage({super.key, this.seed, this.autopilot = false});
+
+  /// Game seconds after which the autopilot stops playing (so a test run
+  /// can end).
+  @visibleForTesting
+  final double autopilotFor;
+  const BuddyHopPage({super.key, this.seed, this.autopilot = false, this.autopilotFor = double.infinity});
   @override
   State<BuddyHopPage> createState() => _BuddyHopPageState();
 }
@@ -264,13 +279,20 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // A runner wants a wide view ahead: the game turns sideways and hides
+    // the system bars; both are put back on the way out.
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _loadBuddy();
-    _owned = {...((scope.settings['hopCards'] as List?) ?? const []).map((e) => '$e')};
+    // Only ever add: settings read back from storage can lag behind what
+    // was just earned, and must never make a postcard look new again.
+    _owned = {..._owned, ...((scope.settings['hopCards'] as List?) ?? const []).map((e) => '$e')};
+    _best = math.max(_best, (scope.settings['hopBest'] as num?)?.toInt() ?? 0);
   }
 
   void _loadBuddy() {
@@ -287,6 +309,8 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SystemChrome.setPreferredOrientations(const []);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: SystemUiOverlay.values);
     if (_listener != null) _stream?.removeListener(_listener!);
     _ticker.dispose();
     _frame.dispose();
@@ -299,7 +323,8 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
   }
 
   AppScope get scope => AppScope.of(context);
-  int get best => (scope.settings['hopBest'] as num?)?.toInt() ?? 0;
+  int _best = 0;
+  int get best => _best;
   Buddy get buddy => Buddy.from(scope.settings);
   bool get _reduced => Motion.reduced(context);
 
@@ -413,7 +438,7 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
     final fresh = newlyEarned(w, ctx, _owned);
     if (fresh.isEmpty) return;
     _owned = {..._owned, ...fresh.map((p) => p.id)};
-    _earnedThisRun.addAll(fresh);
+    _earnedThisRun.addAll(fresh.where((p) => !_earnedThisRun.contains(p)));
     if (!over) {
       _toasts.addAll(fresh);
       HapticFeedback.mediumImpact();
@@ -442,7 +467,10 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
     _checkPostcards(over: true);
     final s = world!.score;
     _newBest = s > best;
-    if (_newBest) scope.setSetting('hopBest', s);
+    if (_newBest) {
+      _best = s;
+      scope.setSetting('hopBest', s);
+    }
     setState(() => phase = _Phase.over);
   }
 
@@ -451,7 +479,7 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
     if (w == null) return;
     final dt = (_last == Duration.zero ? 0.0 : (elapsed - _last).inMicroseconds / 1e6).clamp(0.0, .05);
     _last = elapsed;
-    if (widget.autopilot) _autopilot(w);
+    if (widget.autopilot && w.time < widget.autopilotFor) _autopilot(w);
     w.advance(dt);
     _fx.update(dt, w.speed);
 
@@ -563,6 +591,7 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
                         fx: _fx,
                         drawBuddy: !showHero,
                         resting: phase == _Phase.over,
+                        label: context.type.titleLarge ?? const TextStyle(),
                         repaint: _frame,
                       ),
                     ),
@@ -643,14 +672,18 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
                     child: ValueListenableBuilder<int>(
                       valueListenable: _frame,
                       builder: (_, _, _) {
-                        final bannerOn = _banner != null && _fx.clock < _bannerUntil;
-                        final tipOn = _tip != null && _fx.clock < _tipUntil;
+                        // Sideways there is one message lane under the score:
+                        // a new postcard wins, then the banner, then a tip.
+                        final toastOn = _toasts.isNotEmpty && _toastUntil > 0;
+                        final lane = geo.landscape;
+                        final bannerOn = _banner != null && _fx.clock < _bannerUntil && !(lane && toastOn);
+                        final tipOn = _tip != null && _fx.clock < _tipUntil && !(lane && (toastOn || bannerOn));
                         return Stack(
                           children: [
                             Positioned(
                               left: Space.lg,
                               right: Space.lg,
-                              top: geo.size.height * .3,
+                              top: lane ? geo.size.height * .2 : geo.size.height * .3,
                               child: AnimatedOpacity(
                                 opacity: bannerOn ? 1 : 0,
                                 duration: Motion.of(context, const Duration(milliseconds: 240)),
@@ -665,7 +698,7 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
                             Positioned(
                               left: Space.lg,
                               right: Space.lg,
-                              top: geo.ground - geo.u * 3.6,
+                              top: lane ? geo.size.height * .22 : geo.ground - geo.u * 3.6,
                               child: AnimatedOpacity(
                                 opacity: tipOn ? 1 : 0,
                                 duration: Motion.of(context, const Duration(milliseconds: 220)),
@@ -680,7 +713,31 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
                     ),
                   ),
                 ),
-              if (phase == _Phase.ready) ...[
+              if (phase == _Phase.ready && geo.landscape) ...[
+                Positioned(
+                  left: Space.xl,
+                  right: geo.sidePanel + Space.xl,
+                  top: geo.size.height * .1,
+                  child: SafeArea(bottom: false, child: _Title(buddy: buddy, best: best)),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: geo.sidePanel + MediaQuery.paddingOf(context).right,
+                  child: _SidePanel(
+                    child: _ReadyControls(
+                      buddy: buddy,
+                      pace: pace ?? _defaultPace(),
+                      owned: _owned.length,
+                      onPace: (p) => setState(() => pace = p),
+                      onStart: _start,
+                      onGallery: _openGallery,
+                    ),
+                  ),
+                ),
+              ],
+              if (phase == _Phase.ready && !geo.landscape) ...[
                 Positioned(
                   left: Space.xl,
                   right: Space.xl,
@@ -745,6 +802,7 @@ class _BuddyHopPageState extends State<BuddyHopPage> with SingleTickerProviderSt
               if (phase == _Phase.over && w != null)
                 Positioned.fill(
                   child: _OverSheet(
+                    landscape: geo.landscape,
                     buddy: buddy,
                     score: w.score,
                     hearts: w.heartsTaken,
@@ -941,7 +999,7 @@ class _PostcardToast extends StatelessWidget {
           ),
           child: Row(
             children: [
-              ClipRRect(borderRadius: BorderRadius.circular(Radii.sm), child: _ArtImage(card.art, size: 64)),
+              ClipRRect(borderRadius: BorderRadius.circular(Radii.sm), child: _ArtImage.card(card, size: 64)),
               const SizedBox(width: Space.md),
               Expanded(
                 child: Column(
@@ -970,21 +1028,39 @@ class _PostcardToast extends StatelessWidget {
   }
 }
 
+/// A postcard's picture: the owner's illustration filling the square, or a
+/// 3D sticker centred on a soft gradient.
 class _ArtImage extends StatelessWidget {
-  final Artwork art;
+  final String asset;
+  final bool sticker;
   final double size;
   final bool locked;
-  const _ArtImage(this.art, {required this.size, this.locked = false});
+  _ArtImage.card(Postcard p, {required this.size, this.locked = false}) : asset = p.asset, sticker = p.art == null;
+  _ArtImage.art(Artwork a, {required this.size}) : asset = a.asset, sticker = false, locked = false;
   @override
   Widget build(BuildContext context) {
+    final t = context.tone;
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 3;
+    final inner = sticker ? size * .72 : size;
     Widget img = Image(
-      image: ResizeImage(AssetImage(art.asset), width: math.min(600, (size * dpr).round()), allowUpscaling: false),
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
+      image: ResizeImage(AssetImage(asset), width: math.min(sticker ? 256 : 600, (inner * dpr).round()), allowUpscaling: false),
+      width: inner,
+      height: inner,
+      fit: sticker ? BoxFit.contain : BoxFit.cover,
       gaplessPlayback: true,
     );
+    if (sticker) {
+      img = DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(-.3, -.4),
+            radius: 1.1,
+            colors: t.dark ? [const Color(0xFF3A2B45), const Color(0xFF231B2B)] : [const Color(0xFFFFF4F8), const Color(0xFFF3E3F8)],
+          ),
+        ),
+        child: Center(child: img),
+      );
+    }
     if (locked) {
       img = ImageFiltered(
         imageFilter: ui.ImageFilter.blur(sigmaX: size * .08, sigmaY: size * .08),
@@ -1058,6 +1134,29 @@ class _GroundPanel extends StatelessWidget {
   }
 }
 
+/// The landscape version: a card along the right edge.
+class _SidePanel extends StatelessWidget {
+  final Widget child;
+  const _SidePanel({required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    return Container(
+      decoration: BoxDecoration(
+        color: t.card,
+        borderRadius: const BorderRadius.horizontal(left: Radius.circular(Radii.lg)),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .14), blurRadius: 20, offset: const Offset(-4, 0))],
+      ),
+      child: SafeArea(
+        left: false,
+        child: Center(
+          child: SingleChildScrollView(padding: const EdgeInsets.all(Space.lg), child: child),
+        ),
+      ),
+    );
+  }
+}
+
 class _ReadyControls extends StatelessWidget {
   final Buddy buddy;
   final Pace pace;
@@ -1112,12 +1211,14 @@ class _ReadyControls extends StatelessWidget {
 }
 
 class _OverSheet extends StatefulWidget {
+  final bool landscape;
   final Buddy buddy;
   final int score, hearts, best, owned;
   final bool newBest;
   final List<Postcard> earned;
   final VoidCallback onAgain, onGallery;
   const _OverSheet({
+    required this.landscape,
     required this.buddy,
     required this.score,
     required this.hearts,
@@ -1164,26 +1265,36 @@ class _OverSheetState extends State<_OverSheet> with SingleTickerProviderStateMi
         : 'Taking a break is self-care too.';
     return Stack(
       children: [
+        // The dim lets taps through, so the close button above stays usable.
         Positioned.fill(
-          child: FadeTransition(
-            opacity: _in,
-            child: ColoredBox(color: Colors.black.withValues(alpha: .25)),
+          child: IgnorePointer(
+            child: FadeTransition(
+              opacity: _in,
+              child: ColoredBox(color: Colors.black.withValues(alpha: .25)),
+            ),
           ),
         ),
         Align(
-          alignment: Alignment.bottomCenter,
+          alignment: widget.landscape ? Alignment.centerRight : Alignment.bottomCenter,
           child: SlideTransition(
-            position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: _in, curve: Curves.easeOutCubic)),
+            position: Tween(begin: widget.landscape ? const Offset(1, 0) : const Offset(0, 1), end: Offset.zero)
+                .animate(CurvedAnimation(parent: _in, curve: Curves.easeOutCubic)),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: 560, maxHeight: MediaQuery.sizeOf(context).height * .86),
+              constraints: widget.landscape
+                  ? BoxConstraints(maxWidth: math.min(480, MediaQuery.sizeOf(context).width * .55) + MediaQuery.paddingOf(context).right)
+                  : BoxConstraints(maxWidth: 560, maxHeight: MediaQuery.sizeOf(context).height * .86),
               child: Container(
+                height: widget.landscape ? double.infinity : null,
                 decoration: BoxDecoration(
                   color: t.card,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.xl)),
+                  borderRadius: widget.landscape
+                      ? const BorderRadius.horizontal(left: Radius.circular(Radii.xl))
+                      : const BorderRadius.vertical(top: Radius.circular(Radii.xl)),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .2), blurRadius: 24, offset: const Offset(0, -6))],
                 ),
                 child: SafeArea(
-                  top: false,
+                  top: widget.landscape,
+                  left: !widget.landscape,
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, Space.lg),
                     child: Semantics(
@@ -1194,7 +1305,7 @@ class _OverSheetState extends State<_OverSheet> with SingleTickerProviderStateMi
                         children: [
                           Row(
                             children: [
-                              ClipRRect(borderRadius: BorderRadius.circular(Radii.md), child: _ArtImage(art, size: 84)),
+                              ClipRRect(borderRadius: BorderRadius.circular(Radii.md), child: _ArtImage.art(art, size: 84)),
                               const SizedBox(width: Space.lg),
                               Expanded(
                                 child: Column(
@@ -1227,19 +1338,9 @@ class _OverSheetState extends State<_OverSheet> with SingleTickerProviderStateMi
                               ),
                             ],
                           ),
-                          if (widget.earned.isNotEmpty) ...[
-                            const SizedBox(height: Space.lg),
-                            Text(
-                              widget.earned.length == 1 ? 'New postcard' : '${widget.earned.length} new postcards',
-                              style: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                            const SizedBox(height: Space.sm),
-                            for (final p in widget.earned)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: Space.sm),
-                                child: _PostcardRow(card: p),
-                              ),
-                          ],
+                          // Sideways the actions come first, so Play again is in view without
+                          // scrolling; the postcards follow.
+                          if (widget.landscape) ...[
                           const SizedBox(height: Space.lg),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
@@ -1268,6 +1369,50 @@ class _OverSheetState extends State<_OverSheet> with SingleTickerProviderStateMi
                               TextButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Back to Today')),
                             ],
                           ),
+                          ],
+                          if (widget.earned.isNotEmpty) ...[
+                            const SizedBox(height: Space.lg),
+                            Text(
+                              widget.earned.length == 1 ? 'New postcard' : '${widget.earned.length} new postcards',
+                              style: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: Space.sm),
+                            for (final p in widget.earned)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: Space.sm),
+                                child: _PostcardRow(card: p),
+                              ),
+                          ],
+                          if (!widget.landscape) ...[
+                          const SizedBox(height: Space.lg),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(56),
+                              textStyle: context.type.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            onPressed: widget.onAgain,
+                            icon: const Icon(Icons.replay_rounded),
+                            label: const Text('Play again'),
+                          ),
+                          const SizedBox(height: Space.sm),
+                          OutlinedButton.icon(
+                            onPressed: () => openBreathe(context, b),
+                            icon: const Icon(Icons.air_rounded, size: 18),
+                            label: Text('Breathe with ${b.label} for a minute'),
+                          ),
+                          const SizedBox(height: Space.xs),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              TextButton.icon(
+                                onPressed: widget.onGallery,
+                                icon: const Icon(Icons.collections_bookmark_outlined, size: 18),
+                                label: Text('Postcards ${widget.owned}/${postcards.length}'),
+                              ),
+                              TextButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Back to Today')),
+                            ],
+                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -1330,7 +1475,7 @@ class _PostcardRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            ClipRRect(borderRadius: BorderRadius.circular(Radii.sm), child: _ArtImage(card.art, size: 64)),
+            ClipRRect(borderRadius: BorderRadius.circular(Radii.sm), child: _ArtImage.card(card, size: 64)),
             const SizedBox(width: Space.md),
             Expanded(
               child: Column(
@@ -1414,7 +1559,7 @@ Future<void> showPostcards(BuildContext context, Set<String> owned) => showModal
                                 children: [
                                   FittedBox(
                                     fit: BoxFit.cover,
-                                    child: _ArtImage(p.art, size: box.maxWidth, locked: !has),
+                                    child: _ArtImage.card(p, size: box.maxWidth, locked: !has),
                                   ),
                                   if (!has) Center(child: Icon(Icons.lock_rounded, color: Colors.white.withValues(alpha: .95), size: 28)),
                                 ],
@@ -1446,47 +1591,56 @@ Future<void> showPostcards(BuildContext context, Set<String> owned) => showModal
 
 Future<void> _openPostcard(BuildContext context, Postcard p) => showDialog<void>(
   context: context,
-  builder: (c) => Dialog(
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
-    child: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: Semantics(
-              image: true,
-              label: p.art.description,
-              child: LayoutBuilder(builder: (c, box) => _ArtImage(p.art, size: box.maxWidth)),
+  builder: (c) {
+    final size = MediaQuery.sizeOf(c);
+    final wide = size.width > size.height;
+    Widget picture(double side) => Semantics(image: true, label: p.description, child: _ArtImage.card(p, size: side));
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(p.title, style: c.type.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(height: Space.xs),
+        Text(p.message, style: c.type.bodyLarge),
+        const SizedBox(height: Space.sm),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+        ),
+      ],
+    );
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
+      child: wide
+          // Sideways: the picture beside the words, as tall as fits.
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  picture(math.min(300, size.height - 96)),
+                  Flexible(
+                    child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.lg, Space.sm), child: words),
+                  ),
+                ],
+              ),
+            )
+          : SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AspectRatio(aspectRatio: 1, child: LayoutBuilder(builder: (c, box) => picture(box.maxWidth))),
+                  Padding(padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.lg, Space.sm), child: words),
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, Space.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(p.title, style: c.type.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                ),
-                const SizedBox(height: Space.xs),
-                Text(p.message, style: c.type.bodyLarge),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
-            ),
-          ),
-        ],
-      ),
-    ),
-  ),
+    );
+  },
 );
 
 /// One stretch of the sky journey.
@@ -1618,6 +1772,9 @@ class _HopPainter extends CustomPainter {
   final Color foot;
   final Tone tone;
   final bool reduced, drawBuddy, resting;
+
+  /// The app's font, for pop-ups drawn on the canvas.
+  final TextStyle label;
   final _Fx fx;
   _HopPainter({
     required this.world,
@@ -1628,6 +1785,7 @@ class _HopPainter extends CustomPainter {
     required this.fx,
     required this.drawBuddy,
     required this.resting,
+    required this.label,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
@@ -1797,7 +1955,7 @@ class _HopPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: p.text,
-          style: TextStyle(
+          style: label.copyWith(
             fontSize: u * .42,
             fontWeight: FontWeight.w900,
             color: p.color.withValues(alpha: a),
@@ -1922,7 +2080,7 @@ class _HopPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: 'z z',
-          style: TextStyle(fontSize: s * .22, fontWeight: FontWeight.w800, color: tone.dark ? Colors.white70 : const Color(0xFF6B5A88)),
+          style: label.copyWith(fontSize: s * .22, fontWeight: FontWeight.w800, color: tone.dark ? Colors.white70 : const Color(0xFF6B5A88)),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

@@ -46,3 +46,9 @@ No claims of clinical validation, release readiness or real-device acceptance ha
 - Game engine 13 tests: narrowest timing window 450 ms; 10,000-obstacle gap check per pace; a timed bot clears 2,000 obstacles per pace with no bump while clouds, bees and power-ups are in play; everything in the air keeps a full held hop of clear ground on both sides.
 - Game screen 8 tests, including a 45 s autopilot run that lands on clouds, earns postcards mid-run and shows the 100-point banner, and Android tap-target, label and contrast guidelines on the start controls and the end sheet at 360x640, light and dark, 1.0x and 2.0x.
 - Not yet run on the emulator or a physical device (frame rate, real-finger feel).
+
+## Buddy Hop: landscape, postcard fixes (22 December 2026)
+
+- Static analysis clean. **227 unit and widget tests passed**; tap-count flows 10/10.
+- Emulator run of c6b46b5 (Gemini) found the end sheet listing the same postcards up to 135 times and its close button not responding. Cause: the game page read a stale copy of the settings, and each re-read reset the list of owned postcards. Fixed; a new test reproduces the bug on the old code (75 copies) and passes on the fix.
+- The game turns the phone sideways (landscape) and hides the system bars, and restores both on exit (tested). Accessibility guidelines pass at 800x360 as well as 360x640, light and dark, 1.0x and 2.0x.

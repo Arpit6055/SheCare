@@ -16,7 +16,7 @@ import 'support.dart';
 void main() {
   setUpAll(loadFonts);
   setUp(mockChannels);
-  for (final size in [const Size(360, 640), const Size(412, 915)]) {
+  for (final size in [const Size(800, 360), const Size(915, 412), const Size(412, 915)]) {
     for (final b in Brightness.values) {
       final tag = '${size.width.toInt()}x${size.height.toInt()}_${b.name}';
       shot('hop $tag', (t) async {
@@ -48,7 +48,13 @@ void main() {
         for (var i = 0; i < 400 && find.text('Play again').evaluate().isEmpty; i++) {
           await t.pump(const Duration(milliseconds: 50));
         }
-        await t.pump(const Duration(milliseconds: 300));
+        await t.pumpAndSettle();
+        await t.runAsync(() async {
+          for (final el in find.byType(Image).evaluate()) {
+            await precacheImage((el.widget as Image).image, el);
+          }
+        });
+        await t.pump();
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/3_end_$tag.png'));
         // Later in a run: clouds, bees, power-ups and the sky turning.
         await t.pumpWidget(const SizedBox());
@@ -77,6 +83,19 @@ void main() {
         });
         await t.pump();
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/6_postcards_$tag.png'));
+        await t.scrollUntilVisible(
+          find.text('Collect every other postcard'),
+          300,
+          scrollable: find.descendant(of: find.byType(CustomScrollView).last, matching: find.byType(Scrollable)).first,
+        );
+        await t.pumpAndSettle();
+        await t.runAsync(() async {
+          for (final el in find.byType(Image).evaluate()) {
+            await precacheImage((el.widget as Image).image, el);
+          }
+        });
+        await t.pump();
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/7_stickers_$tag.png'));
         await t.pumpWidget(const SizedBox());
         await t.pumpWidget(app(const BreathePage(buddy: Buddy.bunny)));
         await t.runAsync(() async {

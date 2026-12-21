@@ -20,6 +20,10 @@ shown in the app under Settings → Open-source licences.
   teacup_without_handle, droplet, pill, crescent_moon, sun, sleeping_face,
   relieved_face, seedling, potted_plant, locked, shield, bar_chart,
   thermometer, bell, key, lotus, memo.
+- Buddy Hop sticker postcards (`app/assets/art/stickers/`, 256 px originals
+  re-encoded as WebP, otherwise unchanged; read from the repository on
+  2026-12-21): cloud, rainbow, gem_stone, butterfly, glowing_star, honeybee,
+  milky_way, trophy, crown.
 
 ## Plus Jakarta Sans — Tokotype
 

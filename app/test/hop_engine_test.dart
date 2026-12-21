@@ -3,6 +3,7 @@
 // and obstacles must never come so close that one forces a bump.
 
 import 'package:avela/game/hop_engine.dart';
+import 'package:avela/game/hop_postcards.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Seconds of timing window to clear [kind] at [speed] when the jump is held
@@ -281,5 +282,30 @@ void main() {
       expect(seenB.length, greaterThan(10), reason: pace.name);
       expect(seenU.length, greaterThan(5), reason: pace.name);
     }
+  });
+
+  test('postcards: 20 with unique ids and pictures; owned ones never come back; the crown needs all the others', () {
+    expect(postcards.length, 20);
+    expect(postcards.map((p) => p.id).toSet().length, 20);
+    expect(postcards.map((p) => p.asset).toSet().length, 20);
+    expect(postcards.where((p) => p.art != null).length, 11);
+    final w = HopWorld(seed: 1)
+      ..heartsTaken = 30
+      ..cloudLandings = 6
+      ..beesPassed = 20
+      ..flaps = 40
+      ..shieldSaves = 1
+      ..bumps = 2
+      ..distance = 3000;
+    w.powersTaken.addAll(PowerKind.values);
+    final all = newlyEarned(w, const PostcardContext(onPeriod: true, runOver: true), {});
+    expect(all.length, 20, reason: all.map((p) => p.id).join(','));
+    final owned = {for (final p in all) p.id};
+    expect(newlyEarned(w, const PostcardContext(onPeriod: true, runOver: true), owned), isEmpty);
+    // 18 of the other 19 owned, and a fresh run earns nothing new: no crown.
+    final eighteen = {for (final p in postcards.where((p) => p.id != 'crown' && p.id != 'trophy')) p.id};
+    expect(newlyEarned(HopWorld(seed: 1), const PostcardContext(), eighteen), isEmpty);
+    // The 19th arrives in the same check: the crown comes with it.
+    expect(newlyEarned(w, const PostcardContext(), eighteen).map((p) => p.id), ['trophy', 'crown']);
   });
 }

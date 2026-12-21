@@ -9,6 +9,8 @@ import 'package:avela/main.dart';
 import 'package:avela/ui/scope.dart';
 import 'package:avela/ui/tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:avela/game/hop_postcards.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../test_goldens/support.dart' show FakeVault, mockChannels, Fixtures;
@@ -110,7 +112,7 @@ void main() {
       home: AppScope(logs: v.store, settings: const {'hopCards': ['first', 'cloud']}, vault: v, refresh: () async {}, lock: () {}, child: const BuddyHopPage(seed: 1)),
     ));
     await t.pumpAndSettle();
-    await t.tap(find.text('Postcards 2/11'));
+    await t.tap(find.text('Postcards 2/20'));
     await t.pumpAndSettle();
     expect(find.text('Hello, brave heart'), findsOneWidget);
     expect(find.text('Head in the clouds'), findsOneWidget);
@@ -146,10 +148,74 @@ void main() {
     expect(cards, containsAll(['cloud', 'score100']));
   });
 
+  testWidgets('postcards are never earned twice, even when settings read back stale (emulator bug: 135 copies)', (t) async {
+    t.view.physicalSize = const Size(915, 412);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final v = FakeVault(logs: [DailyLog(date: '2020-01-01')]);
+    var tick = 0;
+    late StateSetter rebuild;
+    await t.pumpWidget(StatefulBuilder(
+      builder: (c, set) {
+        rebuild = set;
+        // A new, always-empty settings map on every rebuild: the scope
+        // changes (so dependencies change) but never shows what was saved.
+        return MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: AppScope(logs: v.store, settings: {'tick': tick}, vault: v, refresh: () async {}, lock: () {}, child: const BuddyHopPage(seed: 4, autopilot: true, autopilotFor: 40)),
+        );
+      },
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Play'));
+    for (var i = 0; i < 30 * 42 && find.text('Play again').evaluate().isEmpty; i++) {
+      if (i % 10 == 0) rebuild(() => tick++);
+      await t.pump(const Duration(milliseconds: 33));
+    }
+    // Let the run end.
+    for (var i = 0; i < 2000 && find.text('Play again').evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await t.pumpAndSettle();
+    final saved = (v.prefs['hopCards'] as List).cast<String>();
+    expect(saved.toSet().length, saved.length);
+    for (final p in postcards) {
+      expect(find.text(p.title).evaluate().length, lessThanOrEqualTo(1), reason: p.title);
+    }
+    final header = find.textContaining('new postcard').evaluate().single.widget as Text;
+    final n = int.tryParse(header.data!.split(' ').first) ?? 1;
+    expect(n, lessThanOrEqualTo(saved.length));
+  });
+
+  testWidgets('the game turns sideways and hides the bars, and puts both back on the way out', (t) async {
+    t.view.physicalSize = const Size(412, 915);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final calls = <MethodCall>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      calls.add(c);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final v = FakeVault(logs: Fixtures.many());
+    await t.pumpWidget(shell(v));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(BuddyPeek));
+    await t.pumpAndSettle();
+    final orient = calls.where((c) => c.method == 'SystemChrome.setPreferredOrientations').toList();
+    expect(orient.first.arguments, ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight']);
+    expect(calls.any((c) => c.method == 'SystemChrome.setEnabledSystemUIMode' && c.arguments == 'SystemUiMode.immersiveSticky'), isTrue);
+    await t.tap(find.byTooltip('Back to Today'));
+    await t.pumpAndSettle();
+    final after = calls.where((c) => c.method == 'SystemChrome.setPreferredOrientations').toList();
+    expect(after.last.arguments, isEmpty);
+    expect(calls.any((c) => c.method == 'SystemChrome.setEnabledSystemUIOverlays'), isTrue);
+  });
+
   for (final b in Brightness.values) {
-    for (final scale in [1.0, 2.0]) {
-      testWidgets('accessibility: game start controls and end sheet, ${b.name} ${scale}x at 360x640', (t) async {
-        t.view.physicalSize = const Size(360, 640);
+    for (final (scale, size) in [(1.0, const Size(360, 640)), (2.0, const Size(360, 640)), (1.0, const Size(800, 360)), (2.0, const Size(800, 360))]) {
+      testWidgets('accessibility: game start controls and end sheet, ${b.name} ${scale}x at ${size.width.toInt()}x${size.height.toInt()}', (t) async {
+        t.view.physicalSize = size;
         t.view.devicePixelRatio = 1;
         t.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(t.view.reset);

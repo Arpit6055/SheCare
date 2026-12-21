@@ -68,90 +68,113 @@ class _BreathePageState extends State<BreathePage> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final t = context.tone;
+    final visual = AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) {
+        // A soft glow with no edge breathes behind the buddy, and the buddy
+        // itself fills up and lets go with you.
+        final k = (scale - .72) / .28;
+        return SizedBox(
+          width: 260,
+          height: 260,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: 260 * scale,
+                height: 260 * scale,
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    colors: [t.periodSoft, t.periodSoft.withValues(alpha: .55), t.periodSoft.withValues(alpha: 0)],
+                    stops: const [0, .55, 1],
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 38,
+                child: Container(
+                  width: 100,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(99),
+                    gradient: RadialGradient(colors: [Colors.black.withValues(alpha: .12 - .04 * k), Colors.black.withValues(alpha: 0)]),
+                  ),
+                ),
+              ),
+              Positioned(bottom: 42, child: BuddyFigure(widget.buddy, size: 150, stretch: k)),
+            ],
+          ),
+        );
+      },
+    );
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            done
+                ? 'Nicely done.'
+                : inhaling
+                ? 'Breathe in…'
+                : 'And slowly out…',
+            style: context.type.headlineMedium,
+            textAlign: TextAlign.center,
+          ),
+        ),
+        const SizedBox(height: Space.sm),
+        Text(
+          done ? 'One slow minute with ${widget.buddy.label}. Come back any time.' : 'Breath ${round + 1} of $breatheRounds · in for 4, out for 6',
+          style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
+          textAlign: TextAlign.center,
+        ),
+        if (done) ...[
+          const SizedBox(height: Space.xl),
+          FilledButton(
+            onPressed: () => setState(() {
+              round = 0;
+              done = false;
+              _c.forward(from: 0);
+            }),
+            child: const Text('Another minute'),
+          ),
+          const SizedBox(height: Space.sm),
+          OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Done')),
+        ],
+      ],
+    );
     return Scaffold(
       backgroundColor: t.bg,
-      appBar: AppBar(backgroundColor: Colors.transparent, leading: const CloseButton()),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        systemOverlayStyle: t.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        leading: const CloseButton(),
+      ),
       body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(Space.xl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedBuilder(
-                  animation: _c,
-                  builder: (_, _) {
-                    // A soft glow with no edge breathes behind the buddy, and
-                    // the buddy itself fills up and lets go with you.
-                    final k = (scale - .72) / .28;
-                    return SizedBox(
-                      width: 260,
-                      height: 260,
-                      child: Stack(
-                        alignment: Alignment.center,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Sideways (opened from the game): the buddy beside the words.
+            final wide = box.maxWidth > box.maxHeight && box.maxWidth > 520;
+            return Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(Space.xl),
+                child: wide
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 260 * scale,
-                            height: 260 * scale,
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                colors: [t.periodSoft, t.periodSoft.withValues(alpha: .55), t.periodSoft.withValues(alpha: 0)],
-                                stops: const [0, .55, 1],
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 36,
-                            child: Container(
-                              width: 110,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(99),
-                                color: Colors.black.withValues(alpha: .10 - .03 * k),
-                              ),
-                            ),
-                          ),
-                          Positioned(bottom: 42, child: BuddyFigure(widget.buddy, size: 150, stretch: k)),
+                          FittedBox(child: visual),
+                          const SizedBox(width: Space.xl),
+                          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: words),
                         ],
+                      )
+                    : ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [visual, const SizedBox(height: Space.xl), words]),
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: Space.xl),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    done
-                        ? 'Nicely done.'
-                        : inhaling
-                        ? 'Breathe in…'
-                        : 'And slowly out…',
-                    style: context.type.headlineMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                const SizedBox(height: Space.sm),
-                Text(
-                  done ? 'One slow minute with ${widget.buddy.label}. Come back any time.' : 'Breath ${round + 1} of $breatheRounds · in for 4, out for 6',
-                  style: context.type.bodyMedium?.copyWith(color: t.inkSoft),
-                  textAlign: TextAlign.center,
-                ),
-                if (done) ...[
-                  const SizedBox(height: Space.xl),
-                  FilledButton(
-                    onPressed: () => setState(() {
-                      round = 0;
-                      done = false;
-                      _c.forward(from: 0);
-                    }),
-                    child: const Text('Another minute'),
-                  ),
-                  const SizedBox(height: Space.sm),
-                  OutlinedButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Done')),
-                ],
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
