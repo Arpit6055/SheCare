@@ -7,6 +7,9 @@ import 'package:intl/intl.dart';
 import '../advanced.dart';
 import '../cycle_engine.dart';
 import '../domain.dart';
+import '../health.dart';
+import '../insights.dart';
+import '../modes.dart';
 import '../period_actions.dart';
 import 'scope.dart';
 import 'tokens.dart';
@@ -111,6 +114,27 @@ Future<DateTime?> pickDay(BuildContext context, {DateTime? initial, DateTime? fi
   lastDate: DateTime.now(),
   helpText: help,
 );
+
+/// Shared age-range dialog used by Settings and Insights.
+Future<void> pickAgeRange(BuildContext context, AppScope scope) async {
+  final picked = await showDialog<String>(
+    context: context,
+    builder: (c) => SimpleDialog(
+      title: const Text('Age range'),
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text('Optional. It stays encrypted on this phone and only changes which reference ranges the cycle health check uses.'),
+        ),
+        for (final a in ageRanges)
+          SimpleDialogOption(onPressed: () => Navigator.pop(c, a), child: Text(a)),
+        SimpleDialogOption(onPressed: () => Navigator.pop(c, ''), child: const Text('Prefer not to say')),
+      ],
+    ),
+  );
+  if (picked == null) return;
+  await scope.setSetting('ageRange', picked.isEmpty ? null : picked);
+}
 
 /// "My period started" — date and flow, two taps for the common case.
 class StartPeriodSheet extends StatefulWidget {
@@ -361,8 +385,13 @@ class _CheckInSheetState extends State<CheckInSheet> {
     if (log == null) {
       final found = scope.logFor(d);
       log = found == null ? DailyLog(date: dateKey(d)) : DailyLog.fromJson(found.toJson());
-      // Legacy tag from earlier versions.
-      if (log!.tags.remove('Tired')) log!.tags.add('Fatigue');
+      // Normalize legacy symptom aliases so chips stay in sync.
+      final normalizedTags = <String>[];
+      for (final t in log!.tags) {
+        final canon = canonicalTag(t);
+        if (!normalizedTags.contains(canon)) normalizedTags.add(canon);
+      }
+      log!.tags = normalizedTags;
       note.text = log!.notes;
       noteOpen = log!.notes.isNotEmpty;
     }
@@ -393,7 +422,7 @@ class _CheckInSheetState extends State<CheckInSheet> {
           label: (v) => v,
           onSelected: (v) => setState(() => l.flow = v),
         ),
-        if (bleeding && !inPeriod && !l.periodStart)
+        if (bleeding && !inPeriod && !l.periodStart && !isPregnant(scope.settings))
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('This is the first day of my period'),
@@ -421,14 +450,10 @@ class _CheckInSheetState extends State<CheckInSheet> {
           fieldLabel(context, 'Ovulation test (LH)'),
           ChoiceRow<String>(
             values: const ['negative', 'positive'],
-            selected: l.measures[lhTestKey] as String?,
+            selected: lhResult(l),
             label: (v) => v == 'positive' ? 'Positive' : 'Negative',
             onSelected: (v) => setState(() {
-              if (l.measures[lhTestKey] == v) {
-                l.measures.remove(lhTestKey);
-              } else {
-                l.measures[lhTestKey] = v;
-              }
+              setLhResult(l, lhResult(l) == v ? null : v);
             }),
           ),
           Padding(
@@ -483,9 +508,16 @@ class _CheckInSheetState extends State<CheckInSheet> {
                     setState(() => busy = false);
                     return;
                   }
+                } else if (isEmptyDailyLog(l)) {
+                  final existed = scope.logFor(d) != null;
+                  change = Change(const [], existed ? [l.date] : const []);
                 }
                 if (!context.mounted) return;
-                final ok = await scope.apply(context, change, message: change.summary ?? 'Check-in saved');
+                final ok = await scope.apply(
+                  context,
+                  change,
+                  message: change.summary ?? (change.save.isEmpty && change.delete.isNotEmpty ? 'Check-in cleared' : 'Check-in saved'),
+                );
                 if (ok) {
                   nav.pop(true);
                 } else if (mounted) {

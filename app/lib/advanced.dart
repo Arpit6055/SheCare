@@ -17,6 +17,7 @@ class _AdvancedLogState extends State<AdvancedLog> {
   String query = '';
   List<String> custom = [];
   List<String> suggested = [];
+  Map<String, dynamic> settings = {};
   bool back = false;
   final controllers = <String, TextEditingController>{};
   @override
@@ -26,15 +27,16 @@ class _AdvancedLogState extends State<AdvancedLog> {
   }
 
   Future<void> load() async {
-    final s = await widget.vault.settings();
+    final s = widget.vault.isOpen ? await widget.vault.settings() : <String, dynamic>{};
     suggested = List<String>.from(s['modes'] as List? ?? [])
         .expand((m) => templates[m] ?? <String>[])
         .toSet()
         .toList();
     if (mounted) {
-      setState(
-        () => custom = List<String>.from(s['customTags'] as List? ?? []),
-      );
+      setState(() {
+        settings = s;
+        custom = List<String>.from(s['customTags'] as List? ?? []);
+      });
     }
   }
 
@@ -86,6 +88,7 @@ class _AdvancedLogState extends State<AdvancedLog> {
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: DropdownButtonFormField<String>(
       initialValue: widget.log.measures[key] as String?,
+      isExpanded: true,
       decoration: InputDecoration(labelText: label),
       items: [
         const DropdownMenuItem(value: '', child: Text('Not recorded')),
@@ -138,9 +141,16 @@ class _AdvancedLogState extends State<AdvancedLog> {
                   for (final t in suggested)
                     FilterChip(
                       label: Text(t),
-                      selected: l.tags.contains(t),
-                      onSelected: (v) =>
-                          setState(() => v ? l.tags.add(t) : l.tags.remove(t)),
+                      selected: l.tags.any((x) => canonicalTag(x) == canonicalTag(t)),
+                      onSelected: (v) => setState(() {
+                        if (v) {
+                          if (!l.tags.any((x) => canonicalTag(x) == canonicalTag(t))) {
+                            l.tags.add(t);
+                          }
+                        } else {
+                          l.tags.removeWhere((x) => canonicalTag(x) == canonicalTag(t));
+                        }
+                      }),
                     ),
                 ],
               ),
@@ -168,10 +178,16 @@ class _AdvancedLogState extends State<AdvancedLog> {
                         ))
                           FilterChip(
                             label: Text(t),
-                            selected: l.tags.contains(t),
-                            onSelected: (v) => setState(
-                              () => v ? l.tags.add(t) : l.tags.remove(t),
-                            ),
+                            selected: l.tags.any((x) => canonicalTag(x) == canonicalTag(t)),
+                            onSelected: (v) => setState(() {
+                              if (v) {
+                                if (!l.tags.any((x) => canonicalTag(x) == canonicalTag(t))) {
+                                  l.tags.add(t);
+                                }
+                              } else {
+                                l.tags.removeWhere((x) => canonicalTag(x) == canonicalTag(t));
+                              }
+                            }),
                           ),
                       ],
                     ),
@@ -221,43 +237,56 @@ class _AdvancedLogState extends State<AdvancedLog> {
             number('energy', 'Energy · 1 low to 5 high', min: 1, max: 5),
             number('mood', 'Mood · 1 low to 5 high', min: 1, max: 5),
             number('sleepHours', 'Sleep · hours', min: 0, max: 24),
-            choice('temperatureUnit', 'Temperature unit', ['°C', '°F']),
-            number(
-              'temperature',
-              'Basal temperature',
-              min: l.measures['temperatureUnit'] == '°F' ? 86 : 30,
-              max: l.measures['temperatureUnit'] == '°F' ? 113 : 45,
-            ),
-            TextFormField(
-              initialValue: l.measures['temperatureTime'] as String? ?? '',
-              decoration: const InputDecoration(
-                labelText: 'Measurement time · HH:MM',
+            if (!isPregnant(settings)) ...[
+              choice('temperatureUnit', 'Temperature unit', ['°C', '°F']),
+              number(
+                'temperature',
+                'Basal temperature',
+                min: l.measures['temperatureUnit'] == '°F' ? 86 : 30,
+                max: l.measures['temperatureUnit'] == '°F' ? 113 : 45,
               ),
-              onChanged: (v) => l.measures['temperatureTime'] = v,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Temperature may be disturbed'),
-              subtitle: const Text(
-                'Illness, interrupted sleep or unusual timing. Excludes this reading from shift detection.',
+              TextFormField(
+                initialValue: l.measures['temperatureTime'] as String? ?? '',
+                decoration: const InputDecoration(
+                  labelText: 'Measurement time · HH:MM',
+                ),
+                onChanged: (v) => l.measures['temperatureTime'] = v,
               ),
-              value: l.measures['temperatureDisturbed'] == true,
-              onChanged: (v) =>
-                  setState(() => l.measures['temperatureDisturbed'] = v),
-            ),
-            choice('mucus', 'Cervical mucus', [
-              'Dry',
-              'Sticky',
-              'Creamy',
-              'Watery',
-              'Slippery / stretchy',
-              'Unsure',
-            ]),
-            choice('ovulationTest', 'Ovulation test', [
-              'Negative',
-              'Positive',
-              'Unclear',
-            ]),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Temperature may be disturbed'),
+                subtitle: const Text(
+                  'Illness, interrupted sleep or unusual timing. Excludes this reading from shift detection.',
+                ),
+                value: l.measures['temperatureDisturbed'] == true,
+                onChanged: (v) =>
+                    setState(() => l.measures['temperatureDisturbed'] = v),
+              ),
+              choice('mucus', 'Cervical mucus', [
+                'Dry',
+                'Sticky',
+                'Creamy',
+                'Watery',
+                'Slippery / stretchy',
+                'Unsure',
+              ]),
+            ],
+            if (fertilityAllowed(settings))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: DropdownButtonFormField<String>(
+                  initialValue: lhResult(l),
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Ovulation test'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('Not recorded')),
+                    DropdownMenuItem(value: 'negative', child: Text('Negative')),
+                    DropdownMenuItem(value: 'positive', child: Text('Positive')),
+                    DropdownMenuItem(value: 'unclear', child: Text('Unclear')),
+                  ],
+                  onChanged: (v) => setState(() => setLhResult(l, v)),
+                ),
+              ),
             choice('weightUnit', 'Weight unit', ['kg', 'lb']),
             number('weight', 'Weight', min: 1, max: 1500),
             TextFormField(

@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'cycle_engine.dart';
 import 'domain.dart';
+import 'health.dart';
 import 'vault.dart';
 import 'modes.dart';
 
@@ -58,9 +60,11 @@ String csvReport(List<DailyLog> logs, Set<String> fields) {
         if (fields.contains('Measurements'))
           jsonEncode({
             for (final e in l.measures.entries)
-              if (!['medications', 'supplements'].contains(e.key) &&
+              if (!['medications', 'supplements', lhTestKey, legacyOvulationTestKey]
+                      .contains(e.key) &&
                   !e.key.startsWith('pain:'))
                 e.key: e.value,
+            if (lhResult(l) != null) lhTestKey: lhResult(l),
           }),
         if (fields.contains('Medications')) ...[
           l.measures['medications'],
@@ -113,15 +117,31 @@ Future<Uint8List> makePdf(String title, List<String> paragraphs) async {
   return doc.save();
 }
 
-List<String> reportText(List<DailyLog> logs, Set<String> fields, String range) {
-  final cycles = cyclesFrom(logs);
-  final lengths = cycles.map((c) => c.length).toList()..sort();
+List<String> reportText(
+  List<DailyLog> logs,
+  Set<String> fields,
+  String range, {
+  Map<String, dynamic> settings = const {},
+  DateTime? today,
+}) {
+  final asOf = day(today ?? DateTime.now());
+  final periods = periodsFrom(logs, asOf);
+  final allCycles = cyclesOf(
+    periods,
+    logs,
+    contextSince: settings['contextSince'] as String?,
+  );
+  final used = allCycles.where((c) => c.used).toList();
+  final lengths = used.map((c) => c.length).toList()..sort();
+  final excludedCount = allCycles.length - used.length;
   return [
     'Date range: $range\n${logs.length} days recorded. Missing dates do not imply symptom-free days.',
     if (fields.contains('Cycles'))
       lengths.isEmpty
-          ? 'No completed cycles within this range.'
-          : '${cycles.length} completed cycles. Length range ${lengths.first}–${lengths.last} days; mean ${(lengths.reduce((a, b) => a + b) / lengths.length).toStringAsFixed(1)} days. Exclusions remain marked in the daily records.',
+          ? (allCycles.isEmpty
+              ? 'No completed cycles within this range.'
+              : '${allCycles.length} recorded cycle(s), none usable for estimates (out of 15–60 day range, excluded, or before context change).')
+          : '${lengths.length} usable cycle${lengths.length == 1 ? '' : 's'} (of ${allCycles.length} recorded${excludedCount > 0 ? ', $excludedCount not used in estimates' : ''}). Length range ${lengths.first}–${lengths.last} days; mean ${(lengths.reduce((a, b) => a + b) / lengths.length).toStringAsFixed(1)} days. Exclusions remain marked in the daily records.',
     'Self-recorded observations for discussion with a clinician. No diagnosis is inferred.',
     for (final l in logs)
       [
@@ -135,16 +155,20 @@ List<String> reportText(List<DailyLog> logs, Set<String> fields, String range) {
           ...l.measures.entries
               .where((e) => e.key.startsWith('pain:') && e.value != null)
               .map((e) => '${e.key}: ${e.value}/10'),
-        if (fields.contains('Symptoms')) 'Symptoms: ${l.tags.join(', ')}',
-        if (fields.contains('Measurements'))
+        if (fields.contains('Symptoms'))
+          'Symptoms: ${l.tags.map(canonicalTag).toSet().join(', ')}',
+        if (fields.contains('Measurements')) ...[
+          if (lhResult(l) != null) 'Ovulation test (LH): ${lhResult(l)}',
           ...l.measures.entries
               .where(
                 (e) =>
-                    !['medications', 'supplements'].contains(e.key) &&
+                    !['medications', 'supplements', lhTestKey, legacyOvulationTestKey]
+                        .contains(e.key) &&
                     !e.key.startsWith('pain:') &&
                     e.value != null,
               )
               .map((e) => '${e.key}: ${e.value}'),
+        ],
         if (fields.contains('Medications'))
           'Medications: ${l.measures['medications'] ?? 'not recorded'}\nSupplements: ${l.measures['supplements'] ?? 'not recorded'}',
         if (fields.contains('Notes') && l.notes.isNotEmpty) 'Notes: ${l.notes}',
@@ -250,6 +274,7 @@ class _ReportsPageState extends State<ReportsPage> {
               filtered,
               selected,
               '${dateKey(range.start)} to ${dateKey(range.end)}',
+              settings: settings,
             );
       final result = await makePdf(
         widget.snapshot ? 'A note for you' : 'SheCare · doctor summary',

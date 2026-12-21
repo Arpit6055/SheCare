@@ -45,9 +45,7 @@ DailyLog _copy(Map<String, DailyLog> byDate, DateTime d) {
   return found == null ? DailyLog(date: dateKey(d)) : DailyLog.fromJson(found.toJson());
 }
 
-bool _empty(DailyLog l) =>
-    !l.periodStart && !l.periodEnd && l.flow == 'None' && l.clots == 'None' && l.pain == 0 &&
-    l.notes.trim().isEmpty && l.tags.isEmpty && l.measures.isEmpty;
+bool _empty(DailyLog l) => isEmptyDailyLog(l);
 
 String _fmt(DateTime d) =>
     '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]} ${d.day}';

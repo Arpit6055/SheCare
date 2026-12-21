@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../cycle_engine.dart';
 import '../domain.dart';
+import '../health.dart';
 import '../insights.dart';
 import '../period_actions.dart';
 import 'scope.dart';
@@ -137,6 +138,14 @@ class InsightsView extends StatelessWidget {
                     'Compared with medical reference ranges${scope.settings['ageRange'] == null ? '' : ' for age ${scope.settings['ageRange']}'}. It looks for patterns worth discussing with a doctor and is not a diagnosis.',
                     style: context.type.bodySmall,
                   ),
+                  if (scope.settings['ageRange'] == null && check.skipped == null) ...[
+                    const SizedBox(height: Space.xs),
+                    TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => pickAgeRange(context, scope),
+                      child: const Text('Set age range for a closer check'),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -357,7 +366,7 @@ List<Observation> symptomObservations(List<DailyLog> logs, List<Period> periods,
       }
     }
     for (final t in l.tags) {
-      counts.putIfAbsent(t == 'Tired' ? 'Fatigue' : t, () => []).add(cycleDay);
+      counts.putIfAbsent(canonicalTag(t), () => []).add(cycleDay);
     }
   }
   final ranked = counts.entries.where((e) => e.value.length >= 2).toList()

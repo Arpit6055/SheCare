@@ -23,11 +23,83 @@ class TodayView extends StatelessWidget {
     final e = s.estimate;
     final fertileToday = scope.showFertility &&
         e != null &&
+        !e.fertilitySuppressed &&
         s.current == null &&
         s.status != Status.late &&
         !today.isBefore(e.fertileStart) &&
         !today.isAfter(e.fertileEnd);
     final prompts = healthPrompts(scope.logs, scope.settings, DateTime.now());
+    final pregnant = isPregnant(scope.settings);
+    final preg = pregnancyInfo(scope.settings, DateTime.now());
+
+    if (pregnant) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.xl),
+        children: [
+          const SizedBox(height: Space.xxl),
+          Text(preg == null ? 'PREGNANCY MODE' : 'PREGNANCY · WEEK', style: context.type.labelMedium),
+          if (preg != null) ...[
+            Semantics(
+              label: 'Pregnancy week ${preg.weeks}, day ${preg.daysIntoWeek}',
+              excludeSemantics: true,
+              child: Text('${preg.weeks}', style: context.type.displayLarge),
+            ),
+            const SizedBox(height: Space.xl),
+            Text(
+              preg.pastMaxTracked
+                  ? '43+ weeks · Update or end pregnancy mode in Life situation'
+                  : 'Week ${preg.weeks}, day ${preg.daysIntoWeek} · Estimated due date ${shortDate(preg.dueDate)}',
+              style: context.type.headlineMedium,
+            ),
+            const SizedBox(height: Space.xs),
+            Text(
+              'Period and fertility predictions are paused. Temperature and ovulation-test loggers are hidden.',
+              style: context.type.bodyLarge?.copyWith(color: context.tone.inkSoft),
+            ),
+          ] else ...[
+            const SizedBox(height: Space.md),
+            Text('Estimates are paused', style: context.type.headlineLarge),
+            const SizedBox(height: Space.xs),
+            Text(
+              'Add your last period or due date to see gestational weeks, or log how you feel today.',
+              style: context.type.bodyLarge?.copyWith(color: context.tone.inkSoft),
+            ),
+          ],
+          const SizedBox(height: Space.xxl),
+          FilledButton.icon(
+            icon: Icon(checkedIn ? Icons.task_alt : Icons.add),
+            onPressed: () => openSheet<bool>(context, CheckInSheet(date: today)),
+            label: Text(checkedIn ? 'Checked in today · edit' : 'Daily check-in'),
+          ),
+          const SizedBox(height: Space.sm),
+          if (preg == null)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event_outlined),
+              onPressed: () async {
+                final next = await runPregnancySetup(context, scope.settings, scope.logs);
+                if (next == null) return;
+                await saveSettingsKeys(scope.vault, next);
+                await scope.refresh();
+              },
+              label: const Text('Add due date or last period'),
+            ),
+          TextButton.icon(
+            icon: const Icon(Icons.tune, size: 18),
+            onPressed: () async {
+              final next = await runPregnancyExit(context, scope.settings);
+              if (next == null) return;
+              await saveSettingsKeys(scope.vault, next);
+              await scope.refresh();
+            },
+            label: const Text('End or update pregnancy mode'),
+          ),
+          if (prompts.isNotEmpty) ...[
+            const SizedBox(height: Space.xl),
+            _PromptLink(prompt: prompts.first),
+          ],
+        ],
+      );
+    }
 
     final (String label, String big, String bigSemantics) = switch (s.status) {
       Status.empty => ('WELCOME', '', ''),
@@ -277,11 +349,13 @@ class EstimateExplainer extends StatelessWidget {
         'How accurate this has been for you: with this method, ${record.insideRange} of your last ${record.checked} periods started inside the range shown, and ${record.withinTwoDays} within 2 days of the middle date. The typical miss was ${record.typicalMiss == 1 ? '1 day' : '${record.typicalMiss} days'}${record.largestMiss > record.typicalMiss ? ', the largest ${record.largestMiss} days' : ''}.',
       if (usual != null)
         'Your periods usually last ${usual.typical} days, the middle value of your last ${usual.count}${usual.shortest == usual.longest ? '' : ' (from ${usual.shortest} to ${usual.longest} days)'}.',
-      if (scope.showFertility && e != null && e.lhPositive != null)
+      if (scope.showFertility && e != null && e.fertilitySuppressed)
+        'Because your estimated cycle length is under 20 days, ovulation and fertile-window estimates are hidden for this cycle.',
+      if (scope.showFertility && e != null && !e.fertilitySuppressed && e.lhPositive != null)
         'You logged a positive ovulation test on ${shortDate(e.lhPositive!)}. Ovulation usually follows within about a day and a half, so it is estimated for ${shortDate(e.ovulation)}, and the fertile window is the 5 days before that plus the day itself. A test suggests ovulation is near; it can\'t confirm it.',
-      if (scope.showFertility && e != null && e.lhPositive == null && e.lutealCycles > 0)
+      if (scope.showFertility && e != null && !e.fertilitySuppressed && e.lhPositive == null && e.lutealCycles > 0)
         'Ovulation is estimated as ${e.lutealDays} days before the expected period. That is your own pattern: the middle value from ${e.lutealCycles} cycles where you logged a positive ovulation test. It is still an estimate and can\'t confirm ovulation. The fertile window shown is the 5 days before that estimate plus the day itself, widened by the uncertainty above.',
-      if (scope.showFertility && (e == null || e.lhPositive == null && e.lutealCycles == 0))
+      if (scope.showFertility && (e == null || (!e.fertilitySuppressed && e.lhPositive == null && e.lutealCycles == 0)))
         'Ovulation is estimated as $defaultLutealDays days before the expected period. This is a calendar assumption: it can\'t detect or confirm ovulation, and your own pattern may differ. Logging ovulation (LH) test results in the daily check-in lets SheCare learn yours. The fertile window shown is the 5 days before that estimate plus the day itself, widened by the uncertainty above.',
       'Cycles that look implausible (under $minUsableCycle or over $maxUsableCycle days, often a missed log) and cycles you exclude stay in your history but aren\'t used.',
     ];

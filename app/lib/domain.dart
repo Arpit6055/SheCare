@@ -4,6 +4,41 @@ DateTime day(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 DateTime civilDate(String value) => day(DateTime.parse(value));
 String dateKey(DateTime d) => day(d).toIso8601String().substring(0, 10);
 
+/// Canonical measure key and values for ovulation (LH) tests.
+const lhTestKey = 'lh';
+const legacyOvulationTestKey = 'ovulationTest';
+const lhValues = ['negative', 'positive', 'unclear'];
+
+String? normalizeLhValue(Object? raw) {
+  if (raw is! String) return null;
+  final v = raw.trim().toLowerCase();
+  return lhValues.contains(v) ? v : null;
+}
+
+String? lhResult(DailyLog log) =>
+    normalizeLhValue(log.measures[lhTestKey]) ??
+    normalizeLhValue(log.measures[legacyOvulationTestKey]);
+
+void setLhResult(DailyLog log, String? value) {
+  log.measures.remove(legacyOvulationTestKey);
+  final normalized = normalizeLhValue(value);
+  if (normalized == null) {
+    log.measures.remove(lhTestKey);
+  } else {
+    log.measures[lhTestKey] = normalized;
+  }
+}
+
+bool isEmptyDailyLog(DailyLog l) =>
+    !l.periodStart &&
+    !l.periodEnd &&
+    l.flow == 'None' &&
+    l.clots == 'None' &&
+    l.pain == 0 &&
+    l.notes.trim().isEmpty &&
+    l.tags.isEmpty &&
+    l.measures.isEmpty;
+
 class Cycle {
   final DateTime start;
   final int length;

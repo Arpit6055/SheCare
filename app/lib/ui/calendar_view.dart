@@ -6,6 +6,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../cycle_engine.dart';
 import '../domain.dart';
+import '../modes.dart';
 import 'scope.dart';
 import 'sheets.dart';
 import 'tokens.dart';
@@ -84,7 +85,7 @@ class _CalendarViewState extends State<CalendarView> {
           },
         ),
         const SizedBox(height: Space.md),
-        _Legend(fertility: scope.showFertility),
+        _Legend(fertility: scope.showFertility && !(scope.state.estimate?.fertilitySuppressed ?? false)),
         const SizedBox(height: Space.lg),
         _DayDetail(date: selected, info: model.info(selected)),
       ],
@@ -155,15 +156,18 @@ class _DayCell extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Text(
-                  '${date.day}',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: text,
-                    fontWeight: today ? FontWeight.w800 : FontWeight.w500,
-                    decoration: today ? TextDecoration.underline : null,
-                    decorationColor: text,
-                    decorationThickness: 2,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${date.day}',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: text,
+                      fontWeight: today ? FontWeight.w800 : FontWeight.w500,
+                      decoration: today ? TextDecoration.underline : null,
+                      decorationColor: text,
+                      decorationThickness: 2,
+                    ),
                   ),
                 ),
                 if (info.kind == DayKind.spotting)
@@ -332,7 +336,7 @@ class _DayDetail extends StatelessWidget {
                     onPressed: () => openSheet<void>(context, EditPeriodSheet(period: period!)),
                     child: const Text('Edit period'),
                   )
-                else
+                else if (!isPregnant(scope.settings))
                   OutlinedButton(
                     onPressed: () => openSheet<bool>(context, StartPeriodSheet(initialDate: date)),
                     child: const Text('Period started here'),

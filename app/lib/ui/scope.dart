@@ -34,7 +34,7 @@ class AppScope extends InheritedWidget {
 
   static AppScope of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!;
 
-  bool get showFertility => settings['fertility'] != false;
+  bool get showFertility => fertilityAllowed(settings);
   DailyLog? logFor(DateTime d) {
     final k = dateKey(d);
     for (final l in logs) {

@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 
 import 'backup_page.dart';
 import 'domain.dart';
-import 'insights.dart';
 import 'modes.dart';
 import 'period_actions.dart';
 import 'reminders.dart';
@@ -171,6 +170,24 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
     }
     await vault.set('fertility', r.fertility);
     await vault.set('screenshots', true);
+    if (r.context != null) {
+      if (r.context == pregnancyContext) {
+        final preg = enterPregnancySettings(
+          const {},
+          lmp: r.starts.isEmpty ? null : r.starts.last,
+          dueDate: r.dueDate,
+          today: DateTime.now(),
+        );
+        for (final k in ['context', 'contextSince', 'pregnancyLmp', 'pregnancyDue', 'pregnancyPrevContext']) {
+          if (preg[k] != null) await vault.set(k, preg[k]);
+        }
+      } else {
+        await vault.set('context', r.context);
+        if (r.context != naturalContext) {
+          await vault.set('contextSince', dateKey(DateTime.now()));
+        }
+      }
+    }
     for (final l in onboardingLogs(r.starts, r.periodDays, DateTime.now())) {
       await vault.save(l);
     }
@@ -241,7 +258,9 @@ class OnboardingResult {
 
   /// Typical period length the user chose, or null for "not sure".
   final int? periodDays;
-  OnboardingResult(this.starts, this.fertility, this.pin, this.periodDays);
+  final String? context;
+  final DateTime? dueDate;
+  OnboardingResult(this.starts, this.fertility, this.pin, this.periodDays, {this.context, this.dueDate});
 }
 
 /// Four short steps. Only the first (understanding what the app is) is
@@ -259,6 +278,8 @@ class _OnboardingState extends State<Onboarding> {
   final starts = <DateTime>[];
   bool fertility = true, busy = false;
   int? periodDays = 5;
+  String? selectedContext;
+  DateTime? dueDate;
   final pin = TextEditingController(), confirm = TextEditingController();
   String? error;
 
@@ -275,7 +296,9 @@ class _OnboardingState extends State<Onboarding> {
       error = null;
     });
     try {
-      await widget.onDone(OnboardingResult(starts, fertility, chosenPin, periodDays));
+      await widget.onDone(
+        OnboardingResult(starts, fertility, chosenPin, periodDays, context: selectedContext, dueDate: dueDate),
+      );
     } catch (e) {
       assert(() {
         debugPrint('onboarding failed: $e');
@@ -290,12 +313,27 @@ class _OnboardingState extends State<Onboarding> {
   @override
   Widget build(BuildContext context) {
     final pages = [welcome, lastPeriod, fertilityStep, lockStep];
+    final paused = !regularForecastAllowed({'context': selectedContext});
+    final totalSteps = paused ? 2 : 3;
+    final displayStep = paused && step == 3 ? 2 : step;
     return Scaffold(
       appBar: step == 0
           ? null
           : AppBar(
-              leading: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back), onPressed: busy ? null : () => setState(() => step--)),
-              title: Text('Step $step of 3', style: context.type.bodySmall),
+              leading: IconButton(
+                tooltip: 'Back',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                          if (step == 3 && paused) {
+                            step = 1;
+                          } else {
+                            step--;
+                          }
+                        }),
+              ),
+              title: Text('Step $displayStep of $totalSteps', style: context.type.bodySmall),
             ),
       body: SafeArea(child: pages[step](context)),
     );
@@ -363,12 +401,77 @@ class _OnboardingState extends State<Onboarding> {
   Widget lastPeriod(BuildContext context) {
     final today = day(DateTime.now());
     final sorted = [...starts]..sort((a, b) => b.compareTo(a));
+    final intent = selectedContext ?? naturalContext;
     return frame(
       context,
-      title: 'When did your last period start?',
-      body: 'A rough date is fine. Adding one or two earlier periods makes the first estimate more personal.',
+      title: intent == pregnancyContext ? 'Your pregnancy baseline' : 'When did your last period start?',
+      body: intent == pregnancyContext
+          ? 'Add an estimated due date or the first day of your last period. Both are optional.'
+          : 'A rough date is fine. Adding one or two earlier periods makes the first estimate more personal.',
       children: [
-        if (starts.isEmpty)
+        fieldLabel(context, 'What fits best right now?'),
+        Wrap(
+          spacing: Space.sm,
+          runSpacing: Space.sm,
+          children: [
+            for (final entry in [
+              (naturalContext, 'Track my cycle'),
+              (pregnancyContext, 'Pregnant'),
+              (contraceptionContext, 'Hormonal contraception'),
+              (postpartumContext, 'Postpartum'),
+              (perimenopauseContext, 'Perimenopause'),
+            ])
+              ChoiceChip(
+                label: Text(entry.$2),
+                selected: intent == entry.$1,
+                onSelected: (_) => setState(() {
+                  selectedContext = entry.$1;
+                  if (entry.$1 != pregnancyContext) dueDate = null;
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: Space.lg),
+        if (intent == pregnancyContext) ...[
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.event_outlined, size: 18),
+                label: Text(dueDate == null ? 'Set estimated due date' : 'Due ${shortDate(dueDate!)}'),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: dueDate ?? DateTime.now().add(const Duration(days: 220)),
+                    firstDate: DateTime.now().subtract(const Duration(days: 30)),
+                    lastDate: DateTime.now().add(const Duration(days: 285)),
+                    helpText: 'Estimated due date',
+                  );
+                  if (picked != null) setState(() => dueDate = day(picked));
+                },
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.water_drop_outlined, size: 18),
+                label: Text(starts.isEmpty ? 'Set last period start' : 'LMP ${shortDate(starts.last)}'),
+                onPressed: () async {
+                  final picked = await pickDay(
+                    context,
+                    initial: starts.isEmpty ? DateTime.now().subtract(const Duration(days: 42)) : starts.last,
+                    help: 'First day of your last period',
+                  );
+                  if (picked != null) {
+                    setState(() {
+                      starts
+                        ..clear()
+                        ..add(day(picked));
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+        ] else if (starts.isEmpty)
           Wrap(
             spacing: Space.sm,
             runSpacing: Space.sm,
@@ -428,7 +531,21 @@ class _OnboardingState extends State<Onboarding> {
         ],
       ],
       actions: [
-        FilledButton(onPressed: () => setState(() => step = 2), child: Text(starts.isEmpty ? 'Skip for now' : 'Continue')),
+        FilledButton(
+          onPressed: () => setState(() {
+            final paused = !regularForecastAllowed({'context': selectedContext});
+            if (paused) {
+              step = 3;
+            } else {
+              step = 2;
+            }
+          }),
+          child: Text(
+            intent == pregnancyContext
+                ? (dueDate == null && starts.isEmpty ? 'Skip for now' : 'Continue')
+                : (starts.isEmpty ? 'Skip for now' : 'Continue'),
+          ),
+        ),
       ],
     );
   }
@@ -776,7 +893,11 @@ class _SettingsPageState extends State<SettingsPage> {
             }),
           ],
           toggle('Hide content in app switcher and screenshots', null, s['screenshots'] != false, icon: Icons.visibility_off_outlined, (v) async {
-            await platform.invokeMethod<void>('secure', v);
+            try {
+              await platform.invokeMethod<void>('secure', v);
+            } on MissingPluginException {
+              // headless tests
+            }
             await scope.setSetting('screenshots', v);
           }),
           toggle(
@@ -785,7 +906,11 @@ class _SettingsPageState extends State<SettingsPage> {
             s['disguise'] == true,
             icon: Icons.apps_outlined,
             (v) async {
-              await platform.invokeMethod('disguise', v);
+              try {
+                await platform.invokeMethod('disguise', v);
+              } on MissingPluginException {
+                // headless tests
+              }
               await scope.setSetting('disguise', v);
             },
           ),
@@ -820,25 +945,7 @@ class _SettingsPageState extends State<SettingsPage> {
             s['ageRange'] == null
                 ? 'Not given. Used only for the cycle health check, because what counts as regular depends on age.'
                 : '${s['ageRange']} · used only for the cycle health check',
-            () async {
-              final picked = await showDialog<String>(
-                context: context,
-                builder: (c) => SimpleDialog(
-                  title: const Text('Age range'),
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
-                      child: Text('Optional. It stays encrypted on this phone and only changes which reference ranges the cycle health check uses.'),
-                    ),
-                    for (final a in ageRanges)
-                      SimpleDialogOption(onPressed: () => Navigator.pop(c, a), child: Text(a)),
-                    SimpleDialogOption(onPressed: () => Navigator.pop(c, ''), child: const Text('Prefer not to say')),
-                  ],
-                ),
-              );
-              if (picked == null) return;
-              await scope.setSetting('ageRange', picked.isEmpty ? null : picked);
-            },
+            () => pickAgeRange(context, scope),
           ),
           link(Icons.tune, 'Life situation & symptom templates',
               regularForecastAllowed(s) ? null : 'Estimates paused: ${s['context']}', () async {

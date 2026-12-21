@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'vault.dart';
 import 'backup.dart';
@@ -47,7 +47,12 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> load() async {
-    final bytes = await files.invokeMethod<Uint8List>('pendingBackup');
+    Uint8List? bytes;
+    try {
+      bytes = await files.invokeMethod<Uint8List>('pendingBackup');
+    } on MissingPluginException {
+      bytes = null;
+    }
     String? saved;
     if (!widget.recovery) {
       final s = await widget.vault.settings();

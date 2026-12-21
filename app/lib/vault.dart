@@ -139,6 +139,7 @@ class Vault {
       value: jsonEncode({
         'salt': salt,
         'box': base64Encode(box.concatenation()),
+        'database': 'avela.db',
       }),
     );
     await storage.write(key: 'pinLength', value: '${pin.length}');
@@ -151,10 +152,15 @@ class Vault {
 
   Future<void> unlock(String pin) async {
     final generation = _generation;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final until =
         int.tryParse(await storage.read(key: 'retryAfter') ?? '0') ?? 0;
-    if (DateTime.now().millisecondsSinceEpoch < until) {
-      throw StateError('Too many tries. Wait a few seconds, then try again.');
+    if (nowMs < until) {
+      final secs = ((until - nowMs) / 1000).ceil();
+      final wait = secs >= 60
+          ? 'about ${(secs / 60).ceil()} minute${(secs / 60).ceil() == 1 ? '' : 's'}'
+          : '$secs second${secs == 1 ? '' : 's'}';
+      throw StateError('Too many tries. Wait $wait, then try again.');
     }
     final envelope = jsonDecode(
       (await storage.read(key: 'envelope'))!,
@@ -275,6 +281,10 @@ class Vault {
       row['name'] as String: jsonDecode(row['body'] as String),
   };
   Future<void> set(String name, dynamic value) async {
+    if (value == null) {
+      await _db!.delete('settings', where: 'name = ?', whereArgs: [name]);
+      return;
+    }
     await _db!.insert('settings', {
       'name': name,
       'body': jsonEncode(value),
