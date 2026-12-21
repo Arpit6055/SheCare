@@ -1,0 +1,175 @@
+// Buddy Hop: physics, feel and, above all, fairness. A player must always
+// have a human-sized timing window to clear every obstacle at every speed,
+// and obstacles must never come so close that one forces a bump.
+
+import 'package:avela/game/hop_engine.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Seconds of timing window to clear [kind] at [speed] when the jump is held
+/// for [hold] seconds: presses at every distance ahead are simulated.
+double window(ObstacleKind kind, double speed, double hold) {
+  const dt = HopWorld.step;
+  var clear = 0;
+  const stepD = .01;
+  for (var d = 0.0; d < 10; d += stepD) {
+    var y = 0.0, vy = HopPhysics.jumpVelocity, t = 0.0, dx = d;
+    var hit = false;
+    while (true) {
+      final g = t < hold && vy > 0 ? HopPhysics.holdGravity : HopPhysics.gravity;
+      vy -= g * dt;
+      y += vy * dt;
+      t += dt;
+      dx -= speed * dt;
+      if (y <= 0) y = 0;
+      if (HopWorld.overlaps(y, dx, kind)) {
+        hit = true;
+        break;
+      }
+      if (y == 0) {
+        // Landed: check it is past the obstacle, not in front of it or on it.
+        if (dx + kind.width > -HopPhysics.radius && dx < HopPhysics.radius) hit = true;
+        if (dx > 0) hit = true; // landed before reaching it
+        break;
+      }
+    }
+    if (!hit) clear++;
+  }
+  return clear * stepD / speed;
+}
+
+void main() {
+  test('a tap is a small hop and a hold a big one', () {
+    final small = HopPhysics.apex(), big = HopPhysics.apex(hold: HopPhysics.maxHold);
+    expect(small, closeTo(1.53, .05));
+    expect(big, greaterThan(small * 1.4));
+    expect(HopPhysics.airtime(), inInclusiveRange(.55, .7));
+  });
+
+  test('every obstacle has at least a 100 ms window at every speed, with a tap and with a hold', () {
+    var minBest = 99.0;
+    for (final pace in Pace.values) {
+      for (var v = pace.start; v <= pace.max + 1e-9; v += .5) {
+        for (final k in ObstacleKind.values) {
+          final tap = window(k, v, 0), hold = window(k, v, HopPhysics.maxHold);
+          final best = tap > hold ? tap : hold;
+          minBest = best < minBest ? best : minBest;
+          expect(best, greaterThanOrEqualTo(.1), reason: '${k.name} at $v u/s: tap ${tap.toStringAsFixed(3)}s, hold ${hold.toStringAsFixed(3)}s');
+        }
+      }
+    }
+    // ignore: avoid_print
+    print('smallest timing window: ${(minBest * 1000).round()} ms');
+  });
+
+  test('gaps always leave room to land, react and hop again (10,000 obstacles, both paces)', () {
+    for (final pace in Pace.values) {
+      final w = HopWorld(pace: pace, seed: 7);
+      final seen = <Obstacle>{};
+      Obstacle? last;
+      var checked = 0;
+      while (checked < 10000) {
+        w.advance(.25);
+        w.lives = 99; // keep running; this test is about the layout
+        w.over = false;
+        final fresh = w.obstacles.where((o) => !seen.contains(o)).toList()..sort((a, b) => a.x.compareTo(b.x));
+        for (final o in fresh) {
+          seen.add(o);
+          if (last != null) {
+            // Checked when the pair first appears; the generator plans for
+            // the higher speed the buddy will have on arrival.
+            final gap = o.x - (last.x + last.width);
+            expect(gap, greaterThanOrEqualTo(HopWorld.minGap(w.speed) - 1e-6), reason: 'gap $gap at ${w.speed}');
+            checked++;
+          }
+          last = o;
+        }
+      }
+    }
+  });
+
+  test('a simple timed player clears 2,000 obstacles without a bump', () {
+    for (final pace in Pace.values) {
+      final w = HopWorld(pace: pace, seed: 3);
+      var bumps = 0;
+      w.onEvent = (e) {
+        if (e == 'bump') bumps++;
+      };
+      var cleared = 0;
+      Obstacle? target;
+      var holdLeft = 0.0;
+      while (cleared < 2000 && !w.over) {
+        final next = w.obstacles.where((o) => o.x + o.width > HopWorld.buddyX - .5).fold<Obstacle?>(null, (a, o) => a == null || o.x < a.x ? o : a);
+        if (next != null && w.onGround && !identical(next, target)) {
+          // Press when the obstacle is at a distance inside its window: aim
+          // to be at the top of the hop above the obstacle's middle.
+          final hold = next.kind == ObstacleKind.bush ? HopPhysics.maxHold : 0.0;
+          final up = HopPhysics.airtime(hold: hold) / 2;
+          final lead = w.speed * up - next.width / 2;
+          if (next.x - HopWorld.buddyX <= lead) {
+            w.press();
+            holdLeft = hold;
+            target = next;
+            cleared++;
+          }
+        }
+        w.advance(HopWorld.step);
+        if (holdLeft > 0) {
+          holdLeft -= HopWorld.step;
+          if (holdLeft <= 0) w.release();
+        } else {
+          w.release();
+        }
+      }
+      expect(bumps, 0, reason: pace.name);
+      expect(cleared, 2000);
+    }
+  });
+
+  test('bumps cost a life, then a moment of protection; three bumps end the run', () {
+    final w = HopWorld(seed: 1);
+    final events = <String>[];
+    w.onEvent = events.add;
+    while (!w.over && w.time < 120) {
+      w.advance(.1); // never jumps
+    }
+    expect(w.over, isTrue);
+    expect(events.where((e) => e == 'bump').length, HopWorld.startLives);
+    expect(events.last, 'over');
+  });
+
+  test('a press just before landing still jumps (buffering)', () {
+    final w = HopWorld(seed: 2);
+    w.press();
+    w.release();
+    while (w.vy > -6) {
+      w.advance(HopWorld.step);
+    }
+    // About to land: press now.
+    w.press();
+    var jumped = false;
+    w.onEvent = (e) {
+      if (e == 'jump') jumped = true;
+    };
+    w.advance(.15);
+    expect(jumped, isTrue);
+  });
+
+  test('same seed and input give the same run (fixed step)', () {
+    int run() {
+      final w = HopWorld(seed: 9);
+      for (var i = 0; i < 600; i++) {
+        if (i % 50 == 0) w.press();
+        if (i % 50 == 10) w.release();
+        w.advance(1 / 60);
+      }
+      return w.score * 1000 + w.lives;
+    }
+
+    expect(run(), run());
+  });
+
+  test('gentle pace is slower and stays slower', () {
+    expect(Pace.gentle.start, lessThan(Pace.lively.start));
+    expect(Pace.gentle.max, lessThan(Pace.lively.max));
+  });
+}

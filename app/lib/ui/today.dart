@@ -21,6 +21,7 @@ import '../period_flow.dart';
 import '../care.dart';
 import 'calendar_view.dart' show openCalendarAt;
 import 'illustration.dart';
+import '../game/buddy_hop_page.dart' show BuddyPeek;
 import 'art.dart';
 import 'recall.dart';
 import 'scope.dart';
@@ -429,7 +430,7 @@ class CycleDial extends StatelessWidget {
                   const SizedBox(height: Space.md),
                   // The ring's open bottom quarter is where the timeline swoops
                   // through: lay the ring out a little shorter than it paints.
-                  ExcludeSemantics(child: Align(
+                  Align(
                     alignment: Alignment.topCenter,
                     heightFactor: .86,
                     child: SizedBox.square(
@@ -455,11 +456,17 @@ class CycleDial extends StatelessWidget {
                               scale: .86 + .14 * p,
                               child: EmojiDisc(emojiFor(s, fertileNow), size: ring * .6, art: .74),
                             ),
+                            // The comfort buddy peeks out of the ring: tap it to
+                            // play Buddy Hop. It flies from here into the game.
+                            Positioned(
+                              right: ring * .14,
+                              bottom: ring * .18,
+                              child: Opacity(opacity: p.clamp(0, 1), child: BuddyPeek(size: ring * .2)),
+                            ),
                           ],
                         ),
                       ),
                     ),
-                  ),
                   ),
                   ExcludeSemantics(child: _Swoop(
                     total: total,
