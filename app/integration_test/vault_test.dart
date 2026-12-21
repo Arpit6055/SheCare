@@ -21,7 +21,7 @@ void main() {
     // Only run on a disposable emulator: fixture resets its app sandbox.
     await vault.storage.deleteAll();
     await deleteDatabase('${await getDatabasesPath()}/avela.db');
-    await vault.create('815629');
+    await vault.create('8156');
     await vault.save(
       DailyLog(
         date: '2026-01-01',
@@ -44,9 +44,9 @@ void main() {
     final raw = latin1.decode(bytes);
     expect(raw.contains('SQLite format 3'), isFalse);
     expect(raw.contains('secret fixture'), isFalse);
-    await expectLater(vault.unlock('999999'), throwsStateError);
+    await expectLater(vault.unlock('9999'), throwsStateError);
     expect(vault.isOpen, isFalse);
-    await vault.unlock('815629');
+    await vault.unlock('8156');
     expect((await vault.logs()).single.pain, 7);
     expect((await vault.logs()).single.tags, ['Tired', 'Personal 🌷']);
     expect((await vault.logs()).single.measures['temperature'], 36.5);
@@ -62,10 +62,10 @@ void main() {
     final invalid = Map<String, dynamic>.from(payload)..['schema'] = 88;
     await expectLater(vault.restore(invalid), throwsFormatException);
     expect((await vault.logs()).single.pain, 7);
-    await vault.recover(payload, '628195');
+    await vault.recover(payload, '6281');
     await vault.lock();
-    await expectLater(vault.unlock('815629'), throwsStateError);
-    await vault.unlock('628195');
+    await expectLater(vault.unlock('8156'), throwsStateError);
+    await vault.unlock('6281');
     expect((await vault.logs()).single.tags, ['Tired', 'Personal 🌷']);
     final report = await makePdf(
       'SheCare · doctor summary',
@@ -108,30 +108,28 @@ void main() {
     app.main();
     await tester.pumpAndSettle();
     // The PIN length is known, so the app opens on the last digit.
-    for (final d in '628195'.split('')) {
+    for (final d in '6281'.split('')) {
       await tester.tap(find.bySemanticsLabel(d));
       await tester.pump();
     }
     // Allow the real platform storage and Argon2 isolate to complete.
-    for (var i = 0; i < 60 && find.text('Log your last period').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 60 && find.text('My period started today').evaluate().isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       await tester.pump();
     }
-    expect(find.text('Log your last period'), findsOneWidget);
-    await tester.tap(find.text('Log your last period'));
+    // The empty Today screen: one tap logs a period starting today.
+    expect(find.text('My period started today'), findsOneWidget);
+    await tester.tap(find.text('My period started today'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Heavy'));
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(find.text('End period'), findsOneWidget);
-    expect(find.text('PERIOD · DAY'), findsOneWidget);
+    expect(find.text('PERIOD DAY'), findsOneWidget);
+    expect(find.text('Period ended today'), findsOneWidget);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pumpAndSettle();
     expect(find.text('SheCare is locked'), findsOneWidget);
-    expect(find.text('End period'), findsNothing);
+    expect(find.text('Period ended today'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     // The period start the UI saved is persisted in the encrypted store.
-    await vault.unlock('628195');
+    await vault.unlock('6281');
     expect((await vault.logs()).single.periodStart, isTrue);
     await vault.lock();
   });
@@ -147,11 +145,11 @@ void main() {
     final raw = latin1.decode(await File('${await getDatabasesPath()}/avela.db').readAsBytes());
     expect(raw.contains('SQLite format 3'), isFalse);
     await vault.openWithoutPin();
-    await vault.setPin('424242');
+    await vault.setPin('4242');
     await vault.lock();
     expect(await vault.hasPin(), isTrue);
     await expectLater(vault.openWithoutPin(), throwsStateError);
-    await vault.unlock('424242');
+    await vault.unlock('4242');
     expect(await vault.pinLength(), 6);
     // A 4-digit PIN is accepted and its length is recorded for auto-open.
     await vault.setPin('2580');
