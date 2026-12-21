@@ -150,8 +150,8 @@ void main() {
     expect(await vault.hasPin(), isTrue);
     await expectLater(vault.openWithoutPin(), throwsStateError);
     await vault.unlock('4242');
-    expect(await vault.pinLength(), 6);
-    // A 4-digit PIN is accepted and its length is recorded for auto-open.
+    expect(await vault.pinLength(), 4);
+    // Changing the PIN keeps the recorded length right for auto-open.
     await vault.setPin('2580');
     await vault.lock();
     expect(await vault.pinLength(), 4);
