@@ -29,6 +29,25 @@ void setLhResult(DailyLog log, String? value) {
   }
 }
 
+/// Set on a period's end record when the end date wasn't remembered but was
+/// filled in from the user's "usually lasts N days" answer. Such ends draw
+/// the period on the calendar, but are labelled as estimated everywhere and
+/// left out of period-length statistics, the health check and exports'
+/// confirmed lengths. Cleared as soon as the user sets the end themselves.
+const periodEndEstimatedKey = 'periodEndEstimated';
+
+bool isEndEstimated(DailyLog l) => l.periodEnd && l.measures[periodEndEstimatedKey] == true;
+
+/// Sets or clears a period end on [l], keeping the estimated flag honest.
+void setPeriodEnd(DailyLog l, bool value, {bool estimated = false}) {
+  l.periodEnd = value;
+  if (value && estimated) {
+    l.measures[periodEndEstimatedKey] = true;
+  } else {
+    l.measures.remove(periodEndEstimatedKey);
+  }
+}
+
 bool isEmptyDailyLog(DailyLog l) =>
     !l.periodStart &&
     !l.periodEnd &&

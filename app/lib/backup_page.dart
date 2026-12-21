@@ -192,14 +192,16 @@ class _BackupPageState extends State<BackupPage> {
               TextField(
                 controller: pin,
                 obscureText: true,
+                maxLength: 4,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'New app PIN · 4–12 digits',
+                  labelText: 'New app PIN · 4 digits',
                 ),
               ),
               TextField(
                 controller: pinAgain,
                 obscureText: true,
+                maxLength: 4,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Confirm new PIN'),
               ),
@@ -209,11 +211,11 @@ class _BackupPageState extends State<BackupPage> {
                   ? null
                   : () => run(() async {
                       if (widget.recovery &&
-                          (!pinPattern.hasMatch(pin.text) ||
+                          (!newPinPattern.hasMatch(pin.text) ||
                               pin.text != pinAgain.text)) {
                         setState(
                           () => error =
-                              'Enter matching new PINs with 4–12 digits.',
+                              'Enter the same 4-digit PIN twice.',
                         );
                         return;
                       }

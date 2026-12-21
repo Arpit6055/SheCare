@@ -323,6 +323,9 @@ void main() {
         await tester.tap(find.text('I understand, let\'s start'));
         await tester.pumpAndSettle();
         await checkGuidelines(tester);
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        await checkGuidelines(tester);
         await tester.tap(find.text('Skip for now'));
         await tester.pumpAndSettle();
         await checkGuidelines(tester);

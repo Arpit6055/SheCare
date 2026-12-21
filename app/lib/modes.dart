@@ -13,10 +13,41 @@ const perimenopauseContext = 'Perimenopause';
 const pregnancyContext = 'Pregnancy / pause';
 const pregnancyGestationDays = 280;
 
+/// Contraception methods, asked only when the life situation is hormonal
+/// contraception. The method changes the wording, never into "safe days":
+///
+/// * Combined pill, patch, ring and implant usually stop ovulation, so fertile
+///   window estimates are hidden and the reason says so.
+/// * A hormonal IUD or progestin-only pill (and the injection, where the
+///   evidence for every user is less clear-cut) are not treated as
+///   guaranteed to stop ovulation: estimates are hidden because bleeding
+///   doesn't follow a cycle, and the copy says ovulation can still happen.
+/// * A copper IUD is not hormonal: it is its own life situation and cycles
+///   are estimated as usual.
+const contraceptionMethodKey = 'contraceptionMethod';
+const usuallyAnovulatoryMethods = ['Combined pill', 'Patch', 'Vaginal ring', 'Implant'];
+const notReliablyAnovulatoryMethods = ['Hormonal IUD', 'Progestin-only pill', 'Injection'];
+const contraceptionMethods = [...usuallyAnovulatoryMethods, ...notReliablyAnovulatoryMethods];
+const copperIudContext = 'Copper IUD (non-hormonal)';
+
+/// Why estimates are hidden under hormonal contraception, worded for the
+/// chosen method. Never says the user can't get pregnant.
+String contraceptionPauseReason(Map<String, dynamic> s) {
+  final m = s[contraceptionMethodKey];
+  if (usuallyAnovulatoryMethods.contains(m)) {
+    return '$m usually stops ovulation, and bleeding on it is a withdrawal or breakthrough bleed rather than a cycle. So period and fertile-day dates aren\'t estimated. This is not a guarantee against pregnancy; follow the method\'s own instructions.';
+  }
+  if (notReliablyAnovulatoryMethods.contains(m)) {
+    return 'With a ${m.toString().toLowerCase()}, ovulation can still happen in some cycles, and bleeding is often irregular. So SheCare doesn\'t estimate period or fertile-day dates. Hidden estimates don\'t mean you can\'t get pregnant.';
+  }
+  return 'Hormonal contraception changes bleeding patterns and, depending on the method, may or may not stop ovulation. So period and fertile-day dates aren\'t estimated. Hidden estimates don\'t mean you can\'t get pregnant.';
+}
+
 const contexts = [
   'Unspecified',
   naturalContext,
   contraceptionContext,
+  copperIudContext,
   postpartumContext,
   perimenopauseContext,
   pregnancyContext,
@@ -574,6 +605,19 @@ class _ModesPageState extends State<ModesPage> {
                   ],
                   onChanged: handleContextChange,
                 ),
+                if (s['context'] == contraceptionContext) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(s[contraceptionMethodKey] ?? 'none'),
+                    initialValue: contraceptionMethods.contains(s[contraceptionMethodKey]) ? s[contraceptionMethodKey] as String : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Which method? (optional)'),
+                    items: [for (final m in contraceptionMethods) DropdownMenuItem(value: m, child: Text(m))],
+                    onChanged: (v) => set(contraceptionMethodKey, v),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(contraceptionPauseReason(s), style: Theme.of(context).textTheme.bodySmall),
+                ],
                 if (isPregnant(s)) ...[
                   const SizedBox(height: 12),
                   Card(
@@ -626,7 +670,7 @@ class _ModesPageState extends State<ModesPage> {
                 ],
                 const SizedBox(height: 8),
                 const Text(
-                  'Hormonal contraception, postpartum/breastfeeding and pregnancy pause period and fertility estimates, because bleeding in these situations often doesn\'t follow a cycle.',
+                  'Hormonal contraception, postpartum/breastfeeding and pregnancy pause period and fertility estimates, because bleeding in these situations often doesn\'t follow a cycle. A copper IUD is not hormonal, so cycles are estimated as usual. Hidden estimates don\'t mean you can\'t get pregnant.',
                 ),
               const Divider(),
               Text(

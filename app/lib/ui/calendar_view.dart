@@ -2,11 +2,14 @@
 // right underneath so planning and editing happen in one place.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../cycle_engine.dart';
 import '../domain.dart';
 import '../modes.dart';
+import '../period_actions.dart';
+import 'recall.dart';
 import 'scope.dart';
 import 'sheets.dart';
 import 'tokens.dart';
@@ -21,7 +24,31 @@ class _CalendarViewState extends State<CalendarView> {
   DateTime month = DateTime.utc(DateTime.now().year, DateTime.now().month);
   DateTime selected = day(DateTime.now());
 
+  /// Non-null while editing period days: the days currently marked.
+  Set<DateTime>? editing;
+  bool saving = false;
+
   void shift(int months) => setState(() => month = DateTime.utc(month.year, month.month + months));
+
+  Future<void> save(AppScope scope) async {
+    final marked = editing!;
+    setState(() => saving = true);
+    try {
+      final change = applyPeriodDays(scope.logs, marked, DateTime.now());
+      if (change.save.isEmpty && change.delete.isEmpty) {
+        setState(() => editing = null);
+        return;
+      }
+      if (await scope.apply(context, change, message: change.summary)) {
+        HapticFeedback.mediumImpact();
+        if (mounted) setState(() => editing = null);
+      }
+    } catch (e) {
+      if (mounted) showPeriodError(context, e);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,55 +58,120 @@ class _CalendarViewState extends State<CalendarView> {
     final days = DateTime.utc(month.year, month.month + 1, 0).day;
     final lead = first.weekday - 1; // Monday first
     final isThisMonth = month.year == DateTime.now().year && month.month == DateTime.now().month;
+    final today = day(DateTime.now());
+    final edit = editing;
+    final canEdit = !isPregnant(scope.settings);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+      padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.xl),
       children: [
-        Row(
-          children: [
-            IconButton(tooltip: 'Previous month', onPressed: () => shift(-1), icon: const Icon(Icons.chevron_left)),
-            Expanded(
-              child: Semantics(
-                header: true,
-                liveRegion: true,
-                child: Text(DateFormat.yMMMM().format(month), textAlign: TextAlign.center, style: context.type.titleLarge),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  liveRegion: true,
+                  child: Text(DateFormat.yMMMM().format(month), style: context.type.headlineMedium),
+                ),
+              ),
+              IconButton(tooltip: 'Previous month', onPressed: () => shift(-1), icon: const Icon(Icons.chevron_left)),
+              IconButton(tooltip: 'Next month', onPressed: () => shift(1), icon: const Icon(Icons.chevron_right)),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+          child: Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.xs,
+            children: [
+              if (!isThisMonth)
+                ActionChip(
+                  avatar: const Icon(Icons.today, size: 18),
+                  label: const Text('Today'),
+                  onPressed: () => setState(() {
+                    month = DateTime.utc(DateTime.now().year, DateTime.now().month);
+                    selected = today;
+                  }),
+                ),
+              if (canEdit && edit == null)
+                ActionChip(
+                  avatar: const Icon(Icons.edit_calendar_outlined, size: 18),
+                  label: const Text('Edit period days'),
+                  onPressed: () => setState(() => editing = periodDays(scope.logs, DateTime.now())),
+                ),
+            ],
+          ),
+        ),
+        if (edit != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, Space.sm, 0),
+            child: Panel(
+              color: context.tone.periodSoft,
+              padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Tap days to mark or unmark your period', style: context.type.titleMedium),
+                  Text('Change as many days and months as you like, then save once. Undo is offered after saving.', style: context.type.bodySmall?.copyWith(color: context.tone.ink)),
+                  const SizedBox(height: Space.sm),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Wrap(
+                    spacing: Space.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(style: TextButton.styleFrom(foregroundColor: context.tone.ink), onPressed: saving ? null : () => setState(() => editing = null), child: const Text('Cancel')),
+                      FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+                        onPressed: saving ? null : () => save(scope),
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
+                  ),
+                ],
               ),
             ),
-            IconButton(tooltip: 'Next month', onPressed: () => shift(1), icon: const Icon(Icons.chevron_right)),
-          ],
-        ),
-        if (!isThisMonth)
-          Center(
-            child: TextButton(
-              onPressed: () => setState(() {
-                month = DateTime.utc(DateTime.now().year, DateTime.now().month);
-                selected = day(DateTime.now());
-              }),
-              child: const Text('Back to today'),
-            ),
           ),
-        const SizedBox(height: Space.sm),
+        const SizedBox(height: Space.md),
         ExcludeSemantics(
           child: Row(
             children: [
               for (final d in ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                Expanded(child: Center(child: Text(d, style: context.type.labelMedium))),
+                Expanded(child: Center(child: Text(d, style: context.type.labelSmall))),
             ],
           ),
         ),
-        const SizedBox(height: Space.sm),
+        const SizedBox(height: Space.xs),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 2, crossAxisSpacing: 2),
+          padding: EdgeInsets.zero,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisExtent: 52),
           itemCount: lead + days,
           itemBuilder: (context, i) {
             if (i < lead) return const SizedBox.shrink();
             final date = DateTime.utc(month.year, month.month, i - lead + 1);
+            if (edit != null) {
+              final future = date.isAfter(today);
+              return RecallDay(
+                date: date,
+                kind: edit.contains(date) ? RecallKind.confirmed : RecallKind.none,
+                today: date == today,
+                future: future,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => editing = toggleDay(edit, date));
+                },
+              );
+            }
             return _DayCell(
               date: date,
               info: model.info(date),
               selected: date == selected,
-              today: date == day(DateTime.now()),
+              today: date == today,
               onTap: () => setState(() => selected = date),
             );
           },
@@ -87,7 +179,11 @@ class _CalendarViewState extends State<CalendarView> {
         const SizedBox(height: Space.md),
         _Legend(fertility: scope.showFertility && !(scope.state.estimate?.fertilitySuppressed ?? false)),
         const SizedBox(height: Space.lg),
-        _DayDetail(date: selected, info: model.info(selected)),
+        if (edit == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+            child: _DayDetail(date: selected, info: model.info(selected)),
+          ),
       ],
     );
   }
@@ -118,8 +214,9 @@ class _DayCell extends StatelessWidget {
     switch (info.kind) {
       case DayKind.period:
         fill = t.period;
-        text = t.dark ? Palette.night : Colors.white;
+        text = t.onPeriod;
       case DayKind.predicted:
+        fill = t.periodSoft.withValues(alpha: .55);
         border = _DashedBorder(color: t.predicted);
       case DayKind.fertile:
         fill = t.fertileSoft;
@@ -145,7 +242,7 @@ class _DayCell extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: Container(
-          margin: const EdgeInsets.all(2),
+          margin: const EdgeInsets.all(3),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: selected ? Border.all(color: t.ink, width: 2) : null,
@@ -247,7 +344,7 @@ class _Legend extends StatelessWidget {
         runSpacing: Space.sm,
         children: [
           item(circle(fill: t.period), 'Period'),
-          item(circle(border: _DashedBorder(color: t.predicted)), 'Could start (estimate)'),
+          item(circle(fill: t.periodSoft.withValues(alpha: .55), border: _DashedBorder(color: t.predicted)), 'Could start (estimate)'),
           if (fertility) ...[
             item(circle(fill: t.fertileSoft), 'Fertile (estimate)'),
             item(circle(fill: t.fertileSoft, border: Border.all(color: t.fertile, width: 2)), 'Ovulation (estimate)'),

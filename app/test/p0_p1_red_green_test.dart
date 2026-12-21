@@ -410,6 +410,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pregnant'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
       expect(find.text('Your pregnancy baseline'), findsOneWidget);
       await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
@@ -421,6 +423,8 @@ void main() {
       expect(find.text('Your pregnancy baseline'), findsOneWidget);
       // Forward again and finish without PIN
       await tester.tap(find.text('Skip for now'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Not now'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();

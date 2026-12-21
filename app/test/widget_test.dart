@@ -30,8 +30,9 @@ void main() {
 
   testWidgets('empty state asks for the last period, one primary action', (tester) async {
     await tester.pumpWidget(app([]));
-    expect(find.textContaining('your last period'), findsWidgets);
-    expect(find.text('Log your last period'), findsOneWidget);
+    expect(find.text('Your cycle starts here'), findsOneWidget);
+    expect(find.text('Add past periods'), findsOneWidget);
+    expect(find.text('My period started today'), findsOneWidget);
   });
 
   testWidgets('today shows cycle day and next period with typical-cycle basis', (tester) async {
@@ -43,15 +44,16 @@ void main() {
     expect(find.text('CYCLE DAY'), findsOneWidget);
     expect(find.text('13'), findsOneWidget);
     expect(find.textContaining('Next period in about 17 days'), findsOneWidget);
-    expect(find.textContaining('typical 29-day cycle'), findsOneWidget);
-    expect(find.text('Log period'), findsOneWidget);
+    expect(find.textContaining('Typical 29-day cycle'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Period started today'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Period started today'), findsOneWidget);
   });
 
   testWidgets('ongoing period switches the action to End period', (tester) async {
     final start = day(DateTime.now()).subtract(const Duration(days: 1));
     await tester.pumpWidget(app([DailyLog(date: k(start), flow: 'Heavy', periodStart: true)]));
-    expect(find.text('PERIOD · DAY'), findsOneWidget);
-    expect(find.text('End period'), findsOneWidget);
+    expect(find.text('PERIOD DAY'), findsOneWidget);
+    expect(find.text('Period ended today'), findsOneWidget);
   });
 
   testWidgets('during a period, Today shows how long periods usually last', (tester) async {
@@ -66,7 +68,7 @@ void main() {
       p(now.subtract(const Duration(days: 1))),
     ]));
     // Periods of 5 and 6 days: the median of two is 5.5, rounded to 6.
-    expect(find.textContaining('Your periods usually last 6 days (5–6)'), findsOneWidget);
+    expect(find.textContaining('Periods usually last 6 days for you'), findsOneWidget);
   });
 
   testWidgets('large text, dark theme and every tab render without layout errors', (tester) async {

@@ -164,6 +164,9 @@ const tagAliases = <String, String>{
   'Tired': 'Fatigue',
   'Bloated': 'Bloating',
   'Backache': 'Back pain',
+  // Older quick check-in labels, now the same keys as the full tag list.
+  'Skin breakout': 'Acne',
+  'Low': 'Sad',
 };
 
 String canonicalTag(String tag) => tagAliases[tag] ?? tag;

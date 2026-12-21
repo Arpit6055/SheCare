@@ -287,6 +287,37 @@ class _AdvancedLogState extends State<AdvancedLog> {
                   onChanged: (v) => setState(() => setLhResult(l, v)),
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: DropdownButtonFormField<String>(
+                initialValue: l.clots,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Clots'),
+                items: const [
+                  DropdownMenuItem(value: 'None', child: Text('None')),
+                  DropdownMenuItem(value: 'Small', child: Text('Small (under a coin)')),
+                  DropdownMenuItem(value: 'Large', child: Text('Large (coin-sized or bigger)')),
+                ],
+                onChanged: (v) => setState(() => l.clots = v ?? 'None'),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Overall pain · ${l.pain} / 10'),
+                  Slider(
+                    value: l.pain.toDouble(),
+                    min: 0,
+                    max: 10,
+                    divisions: 10,
+                    label: '${l.pain}',
+                    onChanged: (v) => setState(() => l.pain = v.round()),
+                  ),
+                ],
+              ),
+            ),
             choice('weightUnit', 'Weight unit', ['kg', 'lb']),
             number('weight', 'Weight', min: 1, max: 1500),
             TextFormField(
@@ -353,7 +384,7 @@ class _AdvancedLogState extends State<AdvancedLog> {
                               () => l.measures['pain:${r.key}'] =
                                   l.measures['pain:${r.key}'] != null
                                   ? null
-                                  : l.pain,
+                                  : (l.pain == 0 ? 5 : l.pain),
                             ),
                             icon: Icon(
                               l.measures['pain:${r.key}'] != null

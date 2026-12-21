@@ -13,11 +13,15 @@ import 'reports.dart';
 import 'ui/calendar_view.dart';
 import 'ui/insights_view.dart';
 import 'ui/lock_page.dart';
+import 'ui/onboarding.dart';
+import 'ui/pin_pad.dart';
 import 'ui/scope.dart';
 import 'ui/sheets.dart';
 import 'ui/today.dart';
 import 'ui/tokens.dart';
 import 'vault.dart';
+
+export 'ui/onboarding.dart' show Onboarding, OnboardingResult;
 
 const platform = MethodChannel('app.avela/privacy');
 
@@ -40,6 +44,7 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
   Phase phase = Phase.loading;
   bool busy = false, bio = false, authPrompt = false, foreground = true, hasPin = false;
   int? pinLength;
+  DateTime? lockedUntil;
   String? error;
   List<DailyLog> logs = [];
   Map<String, dynamic> settings = {};
@@ -57,6 +62,7 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
       hasPin = exists && await vault.hasPin();
       bio = hasPin && await vault.hasBiometric();
       pinLength = hasPin ? await vault.pinLength() : null;
+      lockedUntil = hasPin ? await vault.lockedUntil() : null;
       if (!exists) {
         phase = Phase.onboarding;
       } else if (!hasPin) {
@@ -151,8 +157,15 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
       await applyScreenPrivacy();
       if (mounted) setState(() => phase = Phase.open);
     } catch (e) {
+      DateTime? until;
+      try {
+        until = await vault.lockedUntil();
+      } catch (_) {}
       if (mounted) {
-        setState(() => error = e is StateError ? e.message : 'Couldn\'t unlock. Check your PIN.');
+        setState(() {
+          lockedUntil = until;
+          error = until != null ? null : e is StateError ? e.message : 'Couldn\'t unlock. Check your PIN.';
+        });
       }
     } finally {
       authPrompt = false;
@@ -170,6 +183,7 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
     }
     await vault.set('fertility', r.fertility);
     await vault.set('screenshots', true);
+    if (r.contraceptionMethod != null) await vault.set(contraceptionMethodKey, r.contraceptionMethod);
     if (r.context != null) {
       if (r.context == pregnancyContext) {
         final preg = enterPregnancySettings(
@@ -188,8 +202,8 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
         }
       }
     }
-    for (final l in onboardingLogs(r.starts, r.periodDays, DateTime.now())) {
-      await vault.save(l);
+    if (r.context != pregnancyContext) {
+      await vault.saveAll(recallLogs(r.periods, r.periodDays, DateTime.now()), const []);
     }
     await refresh();
     await applyScreenPrivacy();
@@ -222,6 +236,7 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
           pinLength: pinLength,
           error: error,
           biometric: bio,
+          lockedUntil: lockedUntil,
           onUnlock: unlock,
           onRecover: () => nav.currentState?.push(
             MaterialPageRoute<void>(builder: (_) => BackupPage(vault: vault, recovery: true, onRecovered: lock)),
@@ -251,425 +266,6 @@ class _AvelaState extends State<Avela> with WidgetsBindingObserver {
   }
 }
 
-class OnboardingResult {
-  final List<DateTime> starts;
-  final bool fertility;
-  final String? pin;
-
-  /// Typical period length the user chose, or null for "not sure".
-  final int? periodDays;
-  final String? context;
-  final DateTime? dueDate;
-  OnboardingResult(this.starts, this.fertility, this.pin, this.periodDays, {this.context, this.dueDate});
-}
-
-/// Four short steps. Only the first (understanding what the app is) is
-/// required; every other step can be skipped.
-class Onboarding extends StatefulWidget {
-  final Future<void> Function(OnboardingResult) onDone;
-  final VoidCallback onRecover;
-  const Onboarding({super.key, required this.onDone, required this.onRecover});
-  @override
-  State<Onboarding> createState() => _OnboardingState();
-}
-
-class _OnboardingState extends State<Onboarding> {
-  int step = 0;
-  final starts = <DateTime>[];
-  bool fertility = true, busy = false;
-  int? periodDays = 5;
-  String? selectedContext;
-  DateTime? dueDate;
-  final pin = TextEditingController(), confirm = TextEditingController();
-  String? error;
-
-  @override
-  void dispose() {
-    pin.dispose();
-    confirm.dispose();
-    super.dispose();
-  }
-
-  Future<void> finish(String? chosenPin) async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await widget.onDone(
-        OnboardingResult(starts, fertility, chosenPin, periodDays, context: selectedContext, dueDate: dueDate),
-      );
-    } catch (e) {
-      assert(() {
-        debugPrint('onboarding failed: $e');
-        return true;
-      }());
-      if (mounted) setState(() => error = 'Couldn\'t set up secure storage on this phone. Nothing was saved.');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final pages = [welcome, lastPeriod, fertilityStep, lockStep];
-    final paused = !regularForecastAllowed({'context': selectedContext});
-    final totalSteps = paused ? 2 : 3;
-    final displayStep = paused && step == 3 ? 2 : step;
-    return Scaffold(
-      appBar: step == 0
-          ? null
-          : AppBar(
-              leading: IconButton(
-                tooltip: 'Back',
-                icon: const Icon(Icons.arrow_back),
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                          if (step == 3 && paused) {
-                            step = 1;
-                          } else {
-                            step--;
-                          }
-                        }),
-              ),
-              title: Text('Step $displayStep of $totalSteps', style: context.type.bodySmall),
-            ),
-      body: SafeArea(child: pages[step](context)),
-    );
-  }
-
-  Widget frame(BuildContext context, {required String title, String? body, required List<Widget> children, required List<Widget> actions}) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.lg),
-              children: [
-                Semantics(header: true, child: Text(title, style: context.type.headlineLarge)),
-                if (body != null) ...[
-                  const SizedBox(height: Space.md),
-                  Text(body, style: context.type.bodyLarge?.copyWith(color: context.tone.inkSoft)),
-                ],
-                const SizedBox(height: Space.xl),
-                ...children,
-                if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: actions),
-          ),
-        ],
-      );
-
-  Widget welcome(BuildContext context) {
-    Widget point(IconData icon, String title, String body) => Padding(
-      padding: const EdgeInsets.only(bottom: Space.lg),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: context.tone.period),
-          const SizedBox(width: Space.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [Text(title, style: context.type.titleMedium), Text(body, style: context.type.bodyMedium?.copyWith(color: context.tone.inkSoft))],
-            ),
-          ),
-        ],
-      ),
-    );
-    return frame(
-      context,
-      title: 'SheCare',
-      body: 'A calm, private place to keep track of your cycle.',
-      children: [
-        point(Icons.phone_android, 'Stays on this phone', 'Your records are encrypted on this device. No account, no cloud, no ads or tracking.'),
-        point(Icons.event_note_outlined, 'Estimates, not certainty', 'Period and fertile-day dates are calendar estimates. They improve as you log.'),
-        point(Icons.health_and_safety_outlined, 'Not for contraception', 'SheCare can\'t confirm ovulation, prevent pregnancy or diagnose anything.'),
-      ],
-      actions: [
-        FilledButton(onPressed: () => setState(() => step = 1), child: const Text('I understand, let\'s start')),
-        TextButton(onPressed: widget.onRecover, child: const Text('Restore from an encrypted backup')),
-      ],
-    );
-  }
-
-  Widget lastPeriod(BuildContext context) {
-    final today = day(DateTime.now());
-    final sorted = [...starts]..sort((a, b) => b.compareTo(a));
-    final intent = selectedContext ?? naturalContext;
-    return frame(
-      context,
-      title: intent == pregnancyContext ? 'Your pregnancy baseline' : 'When did your last period start?',
-      body: intent == pregnancyContext
-          ? 'Add an estimated due date or the first day of your last period. Both are optional.'
-          : 'A rough date is fine. Adding one or two earlier periods makes the first estimate more personal.',
-      children: [
-        fieldLabel(context, 'What fits best right now?'),
-        Wrap(
-          spacing: Space.sm,
-          runSpacing: Space.sm,
-          children: [
-            for (final entry in [
-              (naturalContext, 'Track my cycle'),
-              (pregnancyContext, 'Pregnant'),
-              (contraceptionContext, 'Hormonal contraception'),
-              (postpartumContext, 'Postpartum'),
-              (perimenopauseContext, 'Perimenopause'),
-            ])
-              ChoiceChip(
-                label: Text(entry.$2),
-                selected: intent == entry.$1,
-                onSelected: (_) => setState(() {
-                  selectedContext = entry.$1;
-                  if (entry.$1 != pregnancyContext) dueDate = null;
-                }),
-              ),
-          ],
-        ),
-        const SizedBox(height: Space.lg),
-        if (intent == pregnancyContext) ...[
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.event_outlined, size: 18),
-                label: Text(dueDate == null ? 'Set estimated due date' : 'Due ${shortDate(dueDate!)}'),
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: dueDate ?? DateTime.now().add(const Duration(days: 220)),
-                    firstDate: DateTime.now().subtract(const Duration(days: 30)),
-                    lastDate: DateTime.now().add(const Duration(days: 285)),
-                    helpText: 'Estimated due date',
-                  );
-                  if (picked != null) setState(() => dueDate = day(picked));
-                },
-              ),
-              ActionChip(
-                avatar: const Icon(Icons.water_drop_outlined, size: 18),
-                label: Text(starts.isEmpty ? 'Set last period start' : 'LMP ${shortDate(starts.last)}'),
-                onPressed: () async {
-                  final picked = await pickDay(
-                    context,
-                    initial: starts.isEmpty ? DateTime.now().subtract(const Duration(days: 42)) : starts.last,
-                    help: 'First day of your last period',
-                  );
-                  if (picked != null) {
-                    setState(() {
-                      starts
-                        ..clear()
-                        ..add(day(picked));
-                    });
-                  }
-                },
-              ),
-            ],
-          ),
-        ] else if (starts.isEmpty)
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              for (final d in [today, today.subtract(const Duration(days: 1))])
-                ActionChip(label: Text(relDay(d)), onPressed: () => setState(() => starts.add(d))),
-              ActionChip(
-                avatar: const Icon(Icons.event_outlined, size: 18),
-                label: const Text('Pick a date'),
-                onPressed: () async {
-                  final d = await pickDay(context, help: 'First day of your last period');
-                  if (d != null) setState(() => starts.add(day(d)));
-                },
-              ),
-            ],
-          )
-        else ...[
-          for (final d in sorted)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.water_drop, color: context.tone.period),
-              title: Text(longDate(d)),
-              subtitle: Text(d == sorted.first ? 'Last period' : 'Earlier period'),
-              trailing: IconButton(tooltip: 'Remove', icon: const Icon(Icons.close), onPressed: () => setState(() => starts.remove(d))),
-            ),
-          if (starts.length < 6)
-            TextButton.icon(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              icon: const Icon(Icons.add),
-              label: const Text('Add an earlier period'),
-              onPressed: () async {
-                final earliest = sorted.last;
-                final d = await pickDay(
-                  context,
-                  initial: earliest.subtract(const Duration(days: 28)),
-                  help: 'First day of an earlier period',
-                );
-                if (d == null) return;
-                final x = day(d);
-                if (starts.any((s) => (s.difference(x).inDays).abs() < 15)) {
-                  if (context.mounted) toast(context, 'That\'s too close to another period start.');
-                  return;
-                }
-                setState(() => starts.add(x));
-              },
-            ),
-          fieldLabel(context, 'How long does a period usually last?'),
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              for (final n in [3, 4, 5, 6, 7])
-                ChoiceChip(label: Text('$n days'), selected: periodDays == n, onSelected: (_) => setState(() => periodDays = n)),
-              ChoiceChip(label: const Text('Not sure'), selected: periodDays == null, onSelected: (_) => setState(() => periodDays = null)),
-            ],
-          ),
-        ],
-      ],
-      actions: [
-        FilledButton(
-          onPressed: () => setState(() {
-            final paused = !regularForecastAllowed({'context': selectedContext});
-            if (paused) {
-              step = 3;
-            } else {
-              step = 2;
-            }
-          }),
-          child: Text(
-            intent == pregnancyContext
-                ? (dueDate == null && starts.isEmpty ? 'Skip for now' : 'Continue')
-                : (starts.isEmpty ? 'Skip for now' : 'Continue'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget fertilityStep(BuildContext context) => frame(
-    context,
-    title: 'Show estimated fertile days?',
-    body: 'Some people use these to plan for pregnancy or to understand their body. They are calendar estimates, shown in green on the calendar.',
-    children: [
-      RadioGroup<bool>(
-        groupValue: fertility,
-        onChanged: (v) => setState(() => fertility = v!),
-        child: const Column(
-          children: [
-            RadioListTile<bool>(
-              contentPadding: EdgeInsets.zero,
-              value: true,
-              title: Text('Yes, show them'),
-              subtitle: Text('Estimated ovulation and fertile window'),
-            ),
-            RadioListTile<bool>(contentPadding: EdgeInsets.zero, value: false, title: Text('No, just periods')),
-          ],
-        ),
-      ),
-      const SizedBox(height: Space.md),
-      Text('They can\'t confirm ovulation and must not be used as contraception. You can change this in Settings.', style: context.type.bodySmall),
-    ],
-    actions: [FilledButton(onPressed: () => setState(() => step = 3), child: const Text('Continue'))],
-  );
-
-  Widget lockStep(BuildContext context) => frame(
-    context,
-    title: 'Lock with a PIN?',
-    body: 'Your records are encrypted either way. A PIN also stops someone using your unlocked phone from opening SheCare.',
-    children: [
-      _PinField(controller: pin, label: 'Choose a 4–12 digit PIN'),
-      const SizedBox(height: Space.md),
-      _PinField(controller: confirm, label: 'Enter it again'),
-      const SizedBox(height: Space.md),
-      Text('There\'s no email reset. If you forget your PIN you\'ll need an encrypted backup to recover your records.', style: context.type.bodySmall),
-    ],
-    actions: [
-      FilledButton(
-        onPressed: busy
-            ? null
-            : () {
-                if (pin.text.length < 4 || pin.text != confirm.text) {
-                  setState(() => error = 'Enter the same PIN twice, at least 4 digits.');
-                  return;
-                }
-                finish(pin.text);
-              },
-        child: Text(busy ? 'Setting up…' : 'Use this PIN'),
-      ),
-      TextButton(onPressed: busy ? null : () => finish(null), child: const Text('Not now')),
-    ],
-  );
-}
-
-class _PinField extends StatelessWidget {
-  final TextEditingController controller;
-  final String label;
-  final bool autofocus;
-  const _PinField({required this.controller, required this.label, this.autofocus = false});
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    autofocus: autofocus,
-    obscureText: true,
-    enableSuggestions: false,
-    autocorrect: false,
-    keyboardType: TextInputType.number,
-    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(12)],
-    decoration: InputDecoration(labelText: label),
-  );
-}
-
-/// Asks for a new PIN twice. Owns its controllers so they outlive the
-/// dialog's closing animation.
-class _PinDialog extends StatefulWidget {
-  final String title;
-  const _PinDialog({required this.title});
-  @override
-  State<_PinDialog> createState() => _PinDialogState();
-}
-
-class _PinDialogState extends State<_PinDialog> {
-  final a = TextEditingController(), b = TextEditingController();
-  String? error;
-  @override
-  void dispose() {
-    a.dispose();
-    b.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PinField(controller: a, label: '4–12 digits', autofocus: true),
-        const SizedBox(height: Space.md),
-        _PinField(controller: b, label: 'Enter it again'),
-        if (error != null) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      ],
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(
-        onPressed: () {
-          if (a.text.length < 4 || a.text != b.text) {
-            setState(() => error = 'Enter the same PIN twice, at least 4 digits.');
-            return;
-          }
-          Navigator.pop(context, a.text);
-        },
-        child: const Text('Save'),
-      ),
-    ],
-  );
-}
-
 /// Three destinations: Today (answers + action), Calendar (plan and edit),
 /// Insights (history and trends). Settings sits behind one icon.
 class Shell extends StatefulWidget {
@@ -697,19 +293,25 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = [DateFormat('EEEE, MMM d').format(DateTime.now()), 'Calendar', 'Insights'];
+    final titles = [DateFormat('EEEE, MMMM d').format(DateTime.now()), 'Calendar', 'Insights'];
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text(titles[tab], style: tab == 0 ? context.type.titleMedium?.copyWith(color: context.tone.inkSoft) : context.type.titleLarge),
+        title: Text(
+          tab == 0 ? titles[0].toUpperCase() : titles[tab],
+          style: tab == 0 ? context.type.labelMedium : context.type.headlineMedium,
+        ),
         actions: [
-          IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: openSettings),
+          IconButton(tooltip: 'Settings', icon: const Icon(Icons.tune), onPressed: openSettings),
           const SizedBox(width: Space.sm),
         ],
       ),
-      body: SafeArea(
-        child: IndexedStack(
-          index: tab,
-          children: [TodayView(onOpenSettings: openSettings), const CalendarView(), const InsightsView()],
+      body: Atmosphere(
+        child: SafeArea(
+          child: IndexedStack(
+            index: tab,
+            children: [TodayView(onOpenSettings: openSettings), const CalendarView(), const InsightsView()],
+          ),
         ),
       ),
       bottomNavigationBar: NavigationBar(
@@ -719,7 +321,7 @@ class _ShellState extends State<Shell> {
           setState(() => tab = i);
         },
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.wb_sunny_outlined), selectedIcon: Icon(Icons.wb_sunny), label: 'Today'),
+          NavigationDestination(icon: Icon(Icons.radio_button_unchecked), selectedIcon: Icon(Icons.trip_origin), label: 'Today'),
           NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Calendar'),
           NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Insights'),
         ],
@@ -815,7 +417,8 @@ class _SettingsPageState extends State<SettingsPage> {
     if (s['reminder'] == true) await scope.setSetting('reminder', false); // migrated
   }
 
-  Future<String?> askPin(String title) => showDialog<String>(context: context, builder: (_) => _PinDialog(title: title));
+  Future<String?> askPin(String title) =>
+      Navigator.of(context).push<String>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => PinSetupPage(title: title)));
 
   @override
   Widget build(BuildContext context) {
@@ -836,14 +439,17 @@ class _SettingsPageState extends State<SettingsPage> {
       onChanged: onChanged,
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(title: Text('Settings', style: context.type.headlineMedium)),
+      body: Atmosphere(
+        child: SafeArea(
+          child: ListView(
         padding: const EdgeInsets.only(bottom: Space.xxl),
         children: [
           const SectionLabel('Privacy & lock'),
           toggle(
             'App lock',
-            hasPin == true ? 'PIN required to open. Locks when you leave the app.' : 'Off. Records are still encrypted on this phone.',
+            hasPin == true ? 'PIN required to open. Locks when you leave the app.' : 'Optional, off. Records are still encrypted on this phone.',
             hasPin == true,
             icon: Icons.lock_outline,
             (v) async {
@@ -1020,6 +626,8 @@ class _SettingsPageState extends State<SettingsPage> {
               child: OutlinedButton.icon(onPressed: scope.lock, icon: const Icon(Icons.lock_outline), label: const Text('Lock now')),
             ),
         ],
+      ),
+        ),
       ),
     );
   }

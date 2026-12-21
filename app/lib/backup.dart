@@ -5,7 +5,7 @@ import 'package:cryptography/cryptography.dart';
 
 import 'domain.dart';
 import 'insights.dart' show ageRanges;
-import 'modes.dart' show contexts;
+import 'modes.dart' show contexts, contraceptionMethods;
 
 class BackupCodec {
   static const maxBytes = 20 * 1024 * 1024;
@@ -221,6 +221,7 @@ class BackupCodec {
       'pregnancyPrevContext',
       'pregnancyPrevSince',
       'backupKey',
+      'contraceptionMethod',
     ]) {
       if (s[key] != null && s[key] is! String) {
         throw const FormatException('Invalid preference type');
@@ -255,6 +256,8 @@ class BackupCodec {
     if (settings['ageRange'] != null && ageRanges.contains(settings['ageRange']))
       'ageRange': settings['ageRange'],
     if (settings['fertility'] is bool) 'fertility': settings['fertility'],
+    if (contraceptionMethods.contains(settings['contraceptionMethod']))
+      'contraceptionMethod': settings['contraceptionMethod'],
     if (settings['pregnancyLmp'] != null) 'pregnancyLmp': settings['pregnancyLmp'],
     if (settings['pregnancyDue'] != null) 'pregnancyDue': settings['pregnancyDue'],
     if (settings['pregnancyPrevContext'] != null && contexts.contains(settings['pregnancyPrevContext']))

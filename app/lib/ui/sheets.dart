@@ -355,8 +355,14 @@ class _EditPeriodSheetState extends State<EditPeriodSheet> {
   }
 }
 
-const symptomTags = ['Cramps', 'Fatigue', 'Bloating', 'Headache', 'Breast tenderness', 'Skin breakout', 'Back pain', 'Nausea'];
-const moodTags = ['Calm', 'Happy', 'Low', 'Irritable', 'Anxious', 'Mood swings'];
+/// Quick keys. Every one is also a tag in the full list (health.dart
+/// tagGroups), so quick and detailed logging share one set of keys.
+const symptomTags = ['Cramps', 'Fatigue', 'Bloating', 'Headache', 'Breast tenderness', 'Acne', 'Back pain', 'Nausea'];
+const moodTags = ['Calm', 'Happy', 'Sad', 'Irritable', 'Anxious', 'Mood swings'];
+
+/// Overall pain, stored in DailyLog.pain (0–10), which the severe-pain
+/// prompt and exports read.
+const painLevels = {0: 'None', 3: 'Mild', 6: 'Moderate', 9: 'Severe'};
 const energyLevels = {1: 'Low', 3: 'Okay', 5: 'High'};
 
 /// The daily check-in. Everything optional; most check-ins are a few taps.
@@ -366,6 +372,8 @@ class CheckInSheet extends StatefulWidget {
   @override
   State<CheckInSheet> createState() => _CheckInSheetState();
 }
+
+int _rank(List<DailyLog> logs, String tag) => logs.where((l) => l.tags.any((t) => canonicalTag(t) == tag)).length;
 
 class _CheckInSheetState extends State<CheckInSheet> {
   DailyLog? log;
@@ -429,8 +437,15 @@ class _CheckInSheetState extends State<CheckInSheet> {
             value: startsPeriod,
             onChanged: (v) => setState(() => startsPeriod = v),
           ),
+        fieldLabel(context, 'Pain'),
+        ChoiceRow<int>(
+          values: painLevels.keys.toList(),
+          selected: painLevels.containsKey(l.pain) ? l.pain : null,
+          label: (v) => painLevels[v]!,
+          onSelected: (v) => setState(() => l.pain = v),
+        ),
         fieldLabel(context, 'Body'),
-        tags(symptomTags),
+        tags([...symptomTags]..sort((a, b) => _rank(scope.logs, b).compareTo(_rank(scope.logs, a)))),
         fieldLabel(context, 'Mood'),
         tags(moodTags),
         fieldLabel(context, 'Energy'),

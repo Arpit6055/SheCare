@@ -9,7 +9,9 @@ import '../domain.dart';
 import '../health.dart';
 import '../insights.dart';
 import '../period_actions.dart';
+import 'art.dart';
 import 'scope.dart';
+import 'today.dart' show openRecall;
 import 'sheets.dart';
 import 'tokens.dart';
 
@@ -33,17 +35,17 @@ class InsightsView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: Space.xl),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, Space.md),
-          child: Text('Your cycles', style: context.type.headlineLarge),
-        ),
+        const SizedBox(height: Space.md),
         if (s.periods.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: Space.xl),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xl),
             child: Hint(
               icon: Icons.insights_outlined,
-              title: 'Nothing to summarise yet',
-              body: 'Once you\'ve logged two period starts you\'ll see your cycle length here, and more as you go.',
+              art: const Illustration(Art.growth, size: 140),
+              title: 'Patterns grow with time',
+              body: 'Once you\'ve logged two period starts you\'ll see your cycle length here, then how regular your cycles are and how accurate estimates have been.',
+              action: 'Add past periods',
+              onAction: () => openRecall(context),
             ),
           )
         else ...[

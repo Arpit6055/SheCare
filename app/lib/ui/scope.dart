@@ -51,12 +51,7 @@ class AppScope extends InheritedWidget {
     };
     final messenger = ScaffoldMessenger.of(context);
     try {
-      for (final l in change.save) {
-        await vault.save(l);
-      }
-      for (final d in change.delete) {
-        await vault.delete(d);
-      }
+      await vault.saveAll(change.save, change.delete);
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Couldn\'t save. Nothing was changed.')));
       return false;
@@ -74,13 +69,10 @@ class AppScope extends InheritedWidget {
             action: SnackBarAction(
               label: 'Undo',
               onPressed: () async {
-                for (final e in before.entries) {
-                  if (e.value == null) {
-                    await vault.delete(e.key);
-                  } else {
-                    await vault.save(e.value!);
-                  }
-                }
+                await vault.saveAll(
+                  [for (final e in before.entries) if (e.value != null) e.value!],
+                  [for (final e in before.entries) if (e.value == null) e.key],
+                );
                 await refresh();
               },
             ),

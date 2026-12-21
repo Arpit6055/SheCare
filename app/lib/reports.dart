@@ -34,7 +34,7 @@ String csvCell(dynamic value) {
 String csvReport(List<DailyLog> logs, Set<String> fields) {
   final headers = [
     'date',
-    if (fields.contains('Cycles')) ...['period_start', 'excluded_cycle'],
+    if (fields.contains('Cycles')) ...['period_start', 'period_end', 'period_end_estimated', 'excluded_cycle'],
     if (fields.contains('Bleeding')) ...['flow', 'clots'],
     if (fields.contains('Pain')) ...['pain_0_10', 'pain_regions'],
     if (fields.contains('Symptoms')) 'tags',
@@ -47,7 +47,7 @@ String csvReport(List<DailyLog> logs, Set<String> fields) {
     ...logs.map(
       (l) => [
         l.date,
-        if (fields.contains('Cycles')) ...[l.periodStart, l.excluded],
+        if (fields.contains('Cycles')) ...[l.periodStart, l.periodEnd, isEndEstimated(l), l.excluded],
         if (fields.contains('Bleeding')) ...[l.flow, l.clots],
         if (fields.contains('Pain')) ...[
           l.pain,
@@ -60,7 +60,7 @@ String csvReport(List<DailyLog> logs, Set<String> fields) {
         if (fields.contains('Measurements'))
           jsonEncode({
             for (final e in l.measures.entries)
-              if (!['medications', 'supplements', lhTestKey, legacyOvulationTestKey]
+              if (!['medications', 'supplements', lhTestKey, legacyOvulationTestKey, periodEndEstimatedKey]
                       .contains(e.key) &&
                   !e.key.startsWith('pain:'))
                 e.key: e.value,
@@ -148,7 +148,8 @@ List<String> reportText(
         l.date,
         if (fields.contains('Cycles') && l.periodStart)
           'Period start${l.excluded ? ' (excluded from predictions)' : ''}',
-        if (fields.contains('Cycles') && l.periodEnd) 'Period end',
+        if (fields.contains('Cycles') && l.periodEnd)
+          isEndEstimated(l) ? 'Period end (estimated from usual length, not recorded)' : 'Period end',
         if (fields.contains('Bleeding')) 'Flow: ${l.flow}; clots: ${l.clots}',
         if (fields.contains('Pain')) 'Pain: ${l.pain}/10',
         if (fields.contains('Pain'))
@@ -162,7 +163,7 @@ List<String> reportText(
           ...l.measures.entries
               .where(
                 (e) =>
-                    !['medications', 'supplements', lhTestKey, legacyOvulationTestKey]
+                    !['medications', 'supplements', lhTestKey, legacyOvulationTestKey, periodEndEstimatedKey]
                         .contains(e.key) &&
                     !e.key.startsWith('pain:') &&
                     e.value != null,

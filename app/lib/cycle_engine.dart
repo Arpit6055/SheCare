@@ -9,7 +9,7 @@
 import 'dart:math' as math;
 
 import 'domain.dart';
-export 'domain.dart' show lhTestKey, lhResult, setLhResult, normalizeLhValue;
+export 'domain.dart' show lhTestKey, lhResult, setLhResult, normalizeLhValue, periodEndEstimatedKey, isEndEstimated, setPeriodEnd;
 
 /// Flow values that count as menstrual bleeding. Spotting does not.
 const bleedingFlows = {'Light', 'Medium', 'Heavy'};
@@ -79,12 +79,17 @@ class Period {
 
   /// True when the end was inferred rather than recorded by the user.
   final bool endInferred;
-  const Period(this.start, this.end, {this.endInferred = false});
+
+  /// True when the end came from the user's "usually lasts N days" answer
+  /// rather than a remembered date (see [periodEndEstimatedKey]).
+  final bool endFromUsual;
+  const Period(this.start, this.end, {this.endInferred = false, this.endFromUsual = false});
   bool get ongoing => end == null;
 
   /// False when the end was inferred but no bleeding after the first day was
-  /// logged, so the real length is unknown.
-  bool get lengthKnown => end != null && !(endInferred && end == start);
+  /// logged, or when it was filled in from a usual length, so the real length
+  /// is unknown.
+  bool get lengthKnown => end != null && !endFromUsual && !(endInferred && end == start);
   int lengthOn(DateTime today) =>
       (end ?? day(today)).difference(start).inDays + 1;
   bool contains(DateTime d) {
@@ -359,7 +364,8 @@ List<Period> periodsFrom(List<DailyLog> logs, DateTime today) {
       if (d.difference(start).inDays > 45) break;
     }
     if (end != null) {
-      result.add(Period(start, end));
+      final usual = isEndEstimated(byDate[dateKey(end)]!);
+      result.add(Period(start, end, endInferred: usual, endFromUsual: usual));
       continue;
     }
     final age = day(today).difference(start).inDays;
