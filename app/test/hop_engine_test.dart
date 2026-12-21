@@ -172,4 +172,114 @@ void main() {
     expect(Pace.gentle.start, lessThan(Pace.lively.start));
     expect(Pace.gentle.max, lessThan(Pace.lively.max));
   });
+
+  test('clouds: out of reach of a tap, reached with a held hop, landed on from above only', () {
+    expect(HopPhysics.apex(), lessThan(HopPhysics.cloudTop - .3));
+    expect(HopPhysics.apex(hold: HopPhysics.maxHold), greaterThan(HopPhysics.cloudTop + .5));
+    final w = HopWorld(seed: 1);
+    w.obstacles.clear();
+    final cloud = Platform(HopWorld.buddyX + 1.2, 4, HopPhysics.cloudTop);
+    w.platforms.add(cloud);
+    final events = <String>[];
+    w.onEvent = events.add;
+    w.press(); // held hop
+    w.advance(HopPhysics.maxHold);
+    w.release();
+    w.advance(.6);
+    expect(w.standingOn, same(cloud));
+    expect(w.y, HopPhysics.cloudTop);
+    expect(events, contains('cloud'));
+    // Walks off the end and falls back to the ground.
+    w.advance(1.5);
+    expect(w.standingOn, isNull);
+    expect(w.y, 0);
+  });
+
+  test('bees: walking under them is always safe, hopping into one is a bump', () {
+    final w = HopWorld(seed: 1);
+    w.obstacles.clear();
+    for (var i = 0; i < 40; i++) {
+      w.bees.add(Bee(HopWorld.buddyX + 3 + i * 2.0, 2.15, i * .7));
+    }
+    var bumps = 0;
+    w.onEvent = (e) => e == 'bump' ? bumps++ : null;
+    // Lowest point of any bee, against the top of the buddy's hitbox.
+    expect(2.15 - .22 - Bee.radius, greaterThan(1 + .1));
+    for (var i = 0; i < 2000; i++) {
+      w.obstacles.clear();
+      w.advance(HopWorld.step);
+    }
+    expect(bumps, 0);
+    final w2 = HopWorld(seed: 1);
+    w2.obstacles.clear();
+    w2.bees.add(Bee(HopWorld.buddyX + 1.5, 2.15, 0));
+    var hit = false;
+    w2.onEvent = (e) => e == 'bump' ? hit = true : null;
+    w2.press();
+    for (var i = 0; i < 120; i++) {
+      w2.obstacles.clear();
+      w2.advance(HopWorld.step);
+    }
+    expect(hit, isTrue);
+  });
+
+  test('wings: taps flap, the buddy stays up, under a ceiling, for a few seconds', () {
+    final w = HopWorld(seed: 1);
+    w.powers.add(PowerUp(HopWorld.buddyX + .5, .6, PowerKind.wings));
+    w.advance(.2);
+    expect(w.flying, isTrue);
+    var top = 0.0;
+    for (var i = 0; i < 60; i++) {
+      w.obstacles.clear();
+      w.bees.clear();
+      if (i % 3 == 0) w.press();
+      w.advance(.1);
+      w.release();
+      top = top > w.y ? top : w.y;
+    }
+    expect(w.flaps, greaterThan(10));
+    expect(top, lessThanOrEqualTo(HopPhysics.ceiling));
+    expect(top, greaterThan(HopPhysics.cloudTop));
+    w.advance(2);
+    expect(w.flying, isFalse);
+  });
+
+  test('a bubble shield takes one bump instead of a life', () {
+    final w = HopWorld(seed: 1);
+    w.shield = true;
+    final events = <String>[];
+    w.onEvent = events.add;
+    while (w.bumps == 0 && w.time < 60) {
+      w.advance(.05);
+    }
+    expect(events.where((e) => e == 'shield' || e == 'bump').first, 'shield');
+    expect(w.shieldSaves, 1);
+    expect(w.lives, HopWorld.startLives - 1);
+  });
+
+  test('a long run has clouds, bees and power-ups, each with clear ground around it', () {
+    for (final pace in Pace.values) {
+      final w = HopWorld(pace: pace, seed: 11);
+      final seenP = <Platform>{}, seenB = <Bee>{}, seenU = <PowerUp>{};
+      while (w.time < 600) {
+        w.advance(.25);
+        w.lives = 99;
+        w.over = false;
+        final things = [
+          for (final p in w.platforms.where((p) => seenP.add(p))) (p.x, p.x + p.width),
+          for (final b in w.bees.where((b) => seenB.add(b))) (b.x - Bee.radius, b.x + Bee.radius),
+          for (final u in w.powers.where((u) => seenU.add(u))) (u.x - .4, u.x + .4),
+        ];
+        for (final (a, b) in things) {
+          for (final o in w.obstacles) {
+            final gap = o.x > b ? o.x - b : a - (o.x + o.width);
+            expect(gap, greaterThanOrEqualTo(HopWorld.minGap(w.speed)), reason: 'gap $gap at ${w.speed}');
+          }
+        }
+      }
+      expect(seenP.length, greaterThan(10), reason: pace.name);
+      expect(seenB.length, greaterThan(10), reason: pace.name);
+      expect(seenU.length, greaterThan(5), reason: pace.name);
+    }
+  });
 }

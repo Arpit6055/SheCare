@@ -39,8 +39,10 @@ shown in the app under Settings → Open-source licences.
 - Source: twelve images supplied by the project owner, who states they hold
   the rights to use them (21 December 2026). Originals are kept outside the
   repository; `app/assets/art/` holds 600 px square WebP crops and
-  `app/assets/art/buddies/` the 15 animals cut from the owner's animal-grid
-  image (240 px WebP).
+  `app/assets/art/sprites/` the 15 animals cut from the owner's animal-grid
+  image as transparent 256 px WebP characters. Backgrounds were removed
+  offline with rembg (MIT) and the U2-Net model (Apache 2.0); neither tool
+  nor model ships in the app.
 - Visible third-party marks in the originals, for the owner to confirm before
   a public release: `selflove_heart` (signature "Asma Original", bottom
   right), `drinking_water` (artist signature, bottom left), `body` (the

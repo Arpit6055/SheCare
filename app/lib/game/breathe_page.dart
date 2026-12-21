@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 
 import '../ui/illustration.dart';
 import '../ui/tokens.dart';
-import 'buddy_hop_page.dart' show RoundBuddy;
 
 const breatheIn = Duration(seconds: 4), breatheOut = Duration(seconds: 6);
 const breatheRounds = 6;
@@ -81,18 +80,42 @@ class _BreathePageState extends State<BreathePage> with SingleTickerProviderStat
               children: [
                 AnimatedBuilder(
                   animation: _c,
-                  builder: (_, _) => SizedBox.square(
-                    dimension: 240,
-                    child: Center(
-                      child: Container(
-                        width: 240 * scale,
-                        height: 240 * scale,
-                        decoration: BoxDecoration(shape: BoxShape.circle, color: t.periodSoft),
+                  builder: (_, _) {
+                    // A soft glow with no edge breathes behind the buddy, and
+                    // the buddy itself fills up and lets go with you.
+                    final k = (scale - .72) / .28;
+                    return SizedBox(
+                      width: 260,
+                      height: 260,
+                      child: Stack(
                         alignment: Alignment.center,
-                        child: RoundBuddy(buddy: widget.buddy, size: 120 * scale, ring: t.card),
+                        children: [
+                          Container(
+                            width: 260 * scale,
+                            height: 260 * scale,
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                colors: [t.periodSoft, t.periodSoft.withValues(alpha: .55), t.periodSoft.withValues(alpha: 0)],
+                                stops: const [0, .55, 1],
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: 36,
+                            child: Container(
+                              width: 110,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(99),
+                                color: Colors.black.withValues(alpha: .10 - .03 * k),
+                              ),
+                            ),
+                          ),
+                          Positioned(bottom: 42, child: BuddyFigure(widget.buddy, size: 150, stretch: k)),
+                        ],
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
                 const SizedBox(height: Space.xl),
                 Semantics(

@@ -44,9 +44,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Buddy Hop'), findsOneWidget);
     expect(find.text('Lively'), findsOneWidget);
-    await t.tap(find.text('Start'));
+    await t.tap(find.text('Play'));
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('Start'), findsNothing);
+    expect(find.text('Play'), findsNothing);
+    expect(find.text('Tap anywhere to hop'), findsOneWidget);
     // Hop: press and release anywhere.
     await t.tapAt(const Offset(200, 500));
     await t.pump(const Duration(milliseconds: 200));
@@ -70,18 +71,21 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byType(BuddyPeek));
     await t.pumpAndSettle();
-    expect(find.text('Start'), findsOneWidget);
-    await t.tap(find.text('Start'));
+    expect(find.text('Play'), findsOneWidget);
+    await t.tap(find.text('Play'));
     // Never hop: three bumps end the run.
     for (var i = 0; i < 400 && find.text('Play again').evaluate().isEmpty; i++) {
       await t.pump(const Duration(milliseconds: 50));
     }
     expect(find.text('Play again'), findsOneWidget);
-    expect(find.textContaining('caught'), findsOneWidget);
+    expect(find.text('hearts'), findsOneWidget);
     expect(find.textContaining('game over', findRichText: true), findsNothing);
-    await t.pump(const Duration(milliseconds: 100));
+    await t.pumpAndSettle();
     expect((v.prefs['hopBest'] as num?) ?? 0, greaterThan(0));
     expect(v.prefs['hopPace'], 'lively');
+    // The first postcard is earned at the end of the first run.
+    expect(v.prefs['hopCards'], contains('first'));
+    expect(find.text('Hello, brave heart'), findsOneWidget);
     // Breathe for a minute from the end card.
     await t.tap(find.textContaining('Breathe with'));
     await t.pump();
@@ -96,9 +100,55 @@ void main() {
     expect(find.text('Nicely done.'), findsOneWidget);
   });
 
+  testWidgets('postcards: the gallery shows earned cards and how to earn the rest', (t) async {
+    t.view.physicalSize = const Size(412, 915);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final v = FakeVault(logs: [DailyLog(date: '2020-01-01')]);
+    await t.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: AppScope(logs: v.store, settings: const {'hopCards': ['first', 'cloud']}, vault: v, refresh: () async {}, lock: () {}, child: const BuddyHopPage(seed: 1)),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Postcards 2/11'));
+    await t.pumpAndSettle();
+    expect(find.text('Hello, brave heart'), findsOneWidget);
+    expect(find.text('Head in the clouds'), findsOneWidget);
+    expect(find.text('Catch 10 hearts in one run'), findsOneWidget);
+    await t.tap(find.text('Head in the clouds'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('soft moments'), findsOneWidget);
+  });
+
+  testWidgets('a long autopilot run reaches clouds, bees and power-ups and earns postcards mid-run', (t) async {
+    t.view.physicalSize = const Size(412, 915);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final v = FakeVault(logs: [DailyLog(date: '2020-01-01')]);
+    await t.pumpWidget(StatefulBuilder(
+      builder: (c, set) => MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: AppScope(logs: v.store, settings: Map.of(v.prefs), vault: v, refresh: () async => set(() {}), lock: () {}, child: const BuddyHopPage(seed: 4, autopilot: true)),
+      ),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Play'));
+    var sawToast = false, sawBanner = false;
+    for (var i = 0; i < 60 * 45 && find.text('Play again').evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 16));
+      sawToast |= find.text('NEW POSTCARD').evaluate().isNotEmpty;
+      sawBanner |= find.text('100 POINTS').evaluate().isNotEmpty;
+    }
+    expect(t.takeException(), isNull);
+    expect(sawBanner, isTrue);
+    expect(sawToast, isTrue);
+    final cards = (v.prefs['hopCards'] as List).cast<String>();
+    expect(cards, containsAll(['cloud', 'score100']));
+  });
+
   for (final b in Brightness.values) {
     for (final scale in [1.0, 2.0]) {
-      testWidgets('accessibility: game start and end cards, ${b.name} ${scale}x at 360x640', (t) async {
+      testWidgets('accessibility: game start controls and end sheet, ${b.name} ${scale}x at 360x640', (t) async {
         t.view.physicalSize = const Size(360, 640);
         t.view.devicePixelRatio = 1;
         t.platformDispatcher.textScaleFactorTestValue = scale;
@@ -110,6 +160,16 @@ void main() {
           theme: buildTheme(b),
           home: AppScope(logs: v.store, settings: const {}, vault: v, refresh: () async {}, lock: () {}, child: const BuddyHopPage(seed: 1)),
         ));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(t, meetsGuideline(textContrastGuideline));
+        // The end of a run: the sheet that slides up from the ground.
+        await t.tap(find.text('Play'));
+        for (var i = 0; i < 400 && find.text('Play again').evaluate().isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 50));
+        }
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
         await expectLater(t, meetsGuideline(androidTapTargetGuideline));

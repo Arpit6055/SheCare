@@ -6,7 +6,8 @@
 // hairline edge. Each is assigned to one emotional moment only. Fluent 3D
 // emoji stay for small UI icons.
 //
-// Files are 600 px square WebP (buddies 240 px), decoded at the size drawn.
+// Files are 600 px square WebP (buddy sprites 256 px with transparency),
+// decoded at the size drawn.
 // Four pieces contain lettering ("It's my period", "Self care", "i am happy",
 // part of "Empower"). Lettering is never the only carrier of meaning: each
 // image has a spoken description, and the message beside it is real text.
@@ -76,9 +77,32 @@ enum Buddy {
 
   final String label;
   const Buddy(this.label);
-  String get asset => 'assets/art/buddies/$name.webp';
-  static Buddy from(Map<String, dynamic> settings) =>
-      values.where((b) => b.name == settings['buddy']).firstOrNull ?? cat;
+
+  /// Cut out of the owner's animal grid (background removed with the U2-Net
+  /// model, holes filled, edges cleaned): a transparent 256 px character.
+  String get asset => 'assets/art/sprites/$name.webp';
+
+  /// Colour of the little feet drawn under the character (hand-picked to
+  /// match each animal: hooves, bird feet, paws).
+  Color get foot => switch (this) {
+    cat => const Color(0xFFC2551C),
+    bunny => const Color(0xFFD8C9CF),
+    hen => const Color(0xFFF0A33A),
+    pony => const Color(0xFF5A3418),
+    horse => const Color(0xFF4A2A1A),
+    cow => const Color(0xFF6B4A3A),
+    frog => const Color(0xFF4E9A4F),
+    robin => const Color(0xFFE89A5A),
+    piglet => const Color(0xFFD97A8A),
+    pig => const Color(0xFFD97A8A),
+    dove => const Color(0xFFE08A6B),
+    lamb => const Color(0xFF6B5A55),
+    sheep => const Color(0xFF5C4A44),
+    fox => const Color(0xFF3F5E86),
+    pup => const Color(0xFF8A4A22),
+  };
+
+  static Buddy from(Map<String, dynamic> settings) => values.where((b) => b.name == settings['buddy']).firstOrNull ?? cat;
 }
 
 ImageProvider _sized(String asset, double size, double dpr, int max) {
@@ -109,7 +133,10 @@ class _Frame extends StatelessWidget {
         // Bright paper backgrounds are toned down a touch at night.
         color: t.dark ? Colors.black.withValues(alpha: .1) : null,
         colorBlendMode: t.dark ? BlendMode.darken : null,
-        errorBuilder: (_, _, _) => ColoredBox(color: t.periodSoft, child: SizedBox.square(dimension: size)),
+        errorBuilder: (_, _, _) => ColoredBox(
+          color: t.periodSoft,
+          child: SizedBox.square(dimension: size),
+        ),
       ),
     );
     final framed = Container(
@@ -122,7 +149,13 @@ class _Frame extends StatelessWidget {
       ),
       child: img,
     );
-    return label == null ? ExcludeSemantics(child: framed) : Semantics(image: true, label: label, child: ExcludeSemantics(child: framed));
+    return label == null
+        ? ExcludeSemantics(child: framed)
+        : Semantics(
+            image: true,
+            label: label,
+            child: ExcludeSemantics(child: framed),
+          );
   }
 }
 
@@ -145,11 +178,124 @@ class BuddyAvatar extends StatelessWidget {
   final bool decorative;
   const BuddyAvatar(this.buddy, {super.key, this.size = 64, this.decorative = true});
   @override
-  Widget build(BuildContext context) => _Frame(
-    image: _sized(buddy.asset, size, MediaQuery.maybeDevicePixelRatioOf(context) ?? 3, 240),
-    size: size,
-    label: decorative ? null : '${buddy.label}, your comfort buddy',
+  Widget build(BuildContext context) {
+    final t = context.tone;
+    final radius = BorderRadius.circular(math.max(12, size * .22));
+    final tile = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: t.dark ? [const Color(0xFF3A2B45), const Color(0xFF2B2236)] : [const Color(0xFFFFF1F5), const Color(0xFFFBD9E5)],
+        ),
+        border: Border.all(color: t.line.withValues(alpha: .7)),
+      ),
+      padding: EdgeInsets.fromLTRB(size * .1, size * .12, size * .1, 0),
+      alignment: Alignment.bottomCenter,
+      child: BuddySprite(buddy, size: size * .86),
+    );
+    return decorative
+        ? ExcludeSemantics(child: tile)
+        : Semantics(
+            image: true,
+            label: '${buddy.label}, your comfort buddy',
+            child: ExcludeSemantics(child: tile),
+          );
+  }
+}
+
+/// The buddy character on its own, no frame. Decorative.
+class BuddySprite extends StatelessWidget {
+  final Buddy buddy;
+  final double size;
+  const BuddySprite(this.buddy, {super.key, required this.size});
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Image(
+      image: _sized(buddy.asset, size, MediaQuery.maybeDevicePixelRatioOf(context) ?? 3, 256),
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      alignment: Alignment.bottomCenter,
+      filterQuality: FilterQuality.medium,
+      gaplessPlayback: true,
+    ),
   );
+}
+
+/// The buddy as a little character: the cut-out sprite standing on two
+/// small feet, with no frame or circle around it. [size] is the sprite's
+/// side; the figure is [size] wide and `size * BuddyFigure.heightRatio` tall.
+/// [stretch] > 0 stretches it up (breathing in), < 0 squashes it.
+class BuddyFigure extends StatelessWidget {
+  static const heightRatio = 1.08;
+  final Buddy buddy;
+  final double size;
+  final double stretch;
+  const BuddyFigure(this.buddy, {super.key, required this.size, this.stretch = 0});
+  @override
+  Widget build(BuildContext context) {
+    final sy = 1 + stretch * .1, sx = 1 + stretch * .06;
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: size,
+        height: size * heightRatio,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: CustomPaint(painter: FeetPainter(buddy.foot, sprite: size)),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: size * (heightRatio - 1) * .55,
+              child: Transform(
+                alignment: Alignment.bottomCenter,
+                transform: Matrix4.diagonal3Values(sx, sy, 1),
+                child: BuddySprite(buddy, size: size),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Two small rounded feet under a sprite of side [sprite], their bottoms on
+/// the painter's bottom edge. [lift] raises the left (> 0) or right (< 0)
+/// foot, for trotting.
+class FeetPainter extends CustomPainter {
+  final Color color;
+  final double sprite;
+  final double lift;
+  const FeetPainter(this.color, {required this.sprite, this.lift = 0});
+
+  static void paintFeet(Canvas canvas, Offset bottomCentre, double sprite, Color color, {double lift = 0}) {
+    final w = sprite * .25, h = sprite * .13;
+    final paint = Paint()..color = color;
+    final edge = Paint()
+      ..color = Color.lerp(color, Colors.black, .25)!
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(1, sprite * .012);
+    for (final side in [-1.0, 1.0]) {
+      final up = side < 0 ? math.max(0.0, lift) : math.max(0.0, -lift);
+      final r = Rect.fromCenter(center: bottomCentre + Offset(side * sprite * .17, -h / 2 - up * sprite * .1), width: w, height: h);
+      final rr = RRect.fromRectAndRadius(r, Radius.circular(h / 2));
+      canvas.drawRRect(rr, paint);
+      canvas.drawRRect(rr, edge);
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) => paintFeet(canvas, Offset(size.width / 2, size.height), sprite, color, lift: lift);
+
+  @override
+  bool shouldRepaint(FeetPainter old) => old.color != color || old.sprite != sprite || old.lift != lift;
 }
 
 /// Decodes the pieces used on Today so the card never pops in.

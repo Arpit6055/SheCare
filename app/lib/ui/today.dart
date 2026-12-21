@@ -456,12 +456,13 @@ class CycleDial extends StatelessWidget {
                               scale: .86 + .14 * p,
                               child: EmojiDisc(emojiFor(s, fertileNow), size: ring * .6, art: .74),
                             ),
-                            // The comfort buddy peeks out of the ring: tap it to
-                            // play Buddy Hop. It flies from here into the game.
+                            // The comfort buddy sits on the rim of the centre
+                            // circle, feet over the edge: tap it to play Buddy
+                            // Hop. It flies from here into the game.
                             Positioned(
-                              right: ring * .14,
-                              bottom: ring * .18,
-                              child: Opacity(opacity: p.clamp(0, 1), child: BuddyPeek(size: ring * .2)),
+                              left: ring / 2 + ring * .3 * math.cos(.62) - BuddyPeek.width(ring * .2) / 2,
+                              top: ring / 2 + ring * .3 * math.sin(.62) - (ring * .2) * BuddyFigure.heightRatio * .78,
+                              child: BuddyPeek(size: ring * .2, rise: ((p - .55) / .45).clamp(0.0, 1.0)),
                             ),
                           ],
                         ),

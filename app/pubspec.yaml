@@ -64,7 +64,7 @@ flutter:
     - assets/emoji/hd/
     - assets/licenses/
     - assets/art/
-    - assets/art/buddies/
+    - assets/art/sprites/
     - assets/care/
 
   fonts:

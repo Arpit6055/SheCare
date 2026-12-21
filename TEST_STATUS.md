@@ -39,3 +39,10 @@ No claims of clinical validation, release readiness or real-device acceptance ha
 - Static analysis clean. **199 unit and widget tests passed**; tap-count flows 10/10 (3 failed on 8a5183d) and now part of `tools/check.ps1`.
 - Captures across 360x640 / 412x915, light/dark, 1.0x/2.0x render with no layout exceptions; tap-target, label and contrast guidelines pass on Today and Calendar.
 - Details and before/after tap counts: `docs/redesign/NATURAL_DATES.md`. Not yet run on the emulator or a physical device.
+
+## Buddy Hop redone (21 December 2026)
+
+- Static analysis clean. **220 unit and widget tests passed**; tap-count flows 10/10.
+- Game engine 13 tests: narrowest timing window 450 ms; 10,000-obstacle gap check per pace; a timed bot clears 2,000 obstacles per pace with no bump while clouds, bees and power-ups are in play; everything in the air keeps a full held hop of clear ground on both sides.
+- Game screen 8 tests, including a 45 s autopilot run that lands on clouds, earns postcards mid-run and shows the 100-point banner, and Android tap-target, label and contrast guidelines on the start controls and the end sheet at 360x640, light and dark, 1.0x and 2.0x.
+- Not yet run on the emulator or a physical device (frame rate, real-finger feel).

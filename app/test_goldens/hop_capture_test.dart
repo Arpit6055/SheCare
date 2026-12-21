@@ -35,7 +35,7 @@ void main() {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
         await t.pump();
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/1_ready_$tag.png'));
-        await t.tap(find.text('Start'));
+        await t.tap(find.text('Play'));
         for (var i = 0; i < 30; i++) {
           await t.pump(const Duration(milliseconds: 16));
         }
@@ -50,6 +50,34 @@ void main() {
         }
         await t.pump(const Duration(milliseconds: 300));
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/3_end_$tag.png'));
+        // Later in a run: clouds, bees, power-ups and the sky turning.
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(app(const BuddyHopPage(seed: 4, autopilot: true)));
+        await t.pumpAndSettle();
+        await decodeImages(t);
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await t.pump();
+        await t.tap(find.text('Play'));
+        var n = 0;
+        for (var i = 0; i < 60 * 75 && find.text('Play again').evaluate().isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 16));
+          if (i == 60 * 14 || i == 60 * 30 || i == 60 * 48 || i == 60 * 70) {
+            await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/5_run${n++}_$tag.png'));
+          }
+        }
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(app(const BuddyHopPage(seed: 4)));
+        await t.pumpAndSettle();
+        await t.tap(find.textContaining('Postcards'));
+        await t.pumpAndSettle();
+        await t.runAsync(() async {
+          for (final el in find.byType(Image).evaluate()) {
+            await precacheImage((el.widget as Image).image, el);
+          }
+        });
+        await t.pump();
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/hop/6_postcards_$tag.png'));
+        await t.pumpWidget(const SizedBox());
         await t.pumpWidget(app(const BreathePage(buddy: Buddy.bunny)));
         await t.runAsync(() async {
           for (final el in find.byType(Image).evaluate()) {
